@@ -1,5 +1,6 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/Jshulgach/mavis-track/main/docs/source/_static/hand-demo.gif" width="70%" alt="Hand tracking demo">
+  <a href="docs/media/mavis-hand-pose.mp4"><img src="docs/media/mavis-hand-pose.gif" width="800" alt="MAVIS hand landmarks computed from prerecorded video"></a>
+  <p>Hand-pose tracking · Prerecorded input · <a href="docs/demo-capture.md">Reproduce the demo</a></p>
 </div>
 
 # MAVIS — Motion Analysis and Visual Interaction Suite
