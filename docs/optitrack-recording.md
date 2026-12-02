@@ -187,9 +187,9 @@ available. Rate agreement does not establish electrical phase or input lock.
 
 The SDK's `Frame` documentation restricts synchronization telemetry, including
 external lock, to eSync devices. The OptiHub interface has no documented input
-level or timestamped edge stream. Therefore the GUI says **Input pulses/level:
-unavailable (SDK)** and every manifest sets
-`input_edge_recording_supported: false`. An external-source setting does not
+level or timestamped edge stream. The GUI reports **Input pulses/level:
+unavailable (SDK)**. The separate USB serial TTL option below records edges from
+an external digital input. An external-source setting does not
 prove a signal is connected, active, or locked. Samples describe configuration,
 not the electrical signal; no pulse rate or waveform is inferred from camera FPS.
 
@@ -199,6 +199,44 @@ the incoming trigger and the hub exposure output together). Input-divider and
 gating settings can prevent some input edges from producing camera exposures.
 The hardware's synchronization role is described in the official
 [OptiHub guide](https://docs.optitrack.com/v1.1/external-device-setup/custom-synchronization-optihub).
+
+### Record TTL and LED sync markers
+
+1. Connect a voltage-compatible USB serial bridge to the MAVIS computer. Feed
+   the microcontroller's marker pulse to one bridge input and to a suitable
+   Lock Lab analog input. Flash the LED from the same marker event and put it
+   in view of the MAVIS cameras.
+2. Connect the OptiHub **External Sync Out** to a second bridge input. In
+   **Exposure Time** mode it reports camera timing. In **Pass-Through** mode it
+   mirrors the OptiHub input instead. MAVIS enables **Exposure Time** when
+   starting cameras. For occasional markers, use the internal free-run camera
+   preset.
+3. Install the `optitrack` extra (or `pyserial` in the MAVIS environment), then
+   open **Recording / sync setup**, enable **Record TTL edges from USB serial**,
+   and enter the bridge's port, such as `COM4`. Start a recording and check the
+   TTL count in the setup dialog while firing a test pulse. Fire markers after
+   both systems are recording and leave enough time for the serial data to
+   arrive before stopping.
+4. Match the first lit video frame to the corresponding TTL marker. Match
+   the same marker in Nexus using the Lock Lab analog trace. Record markers
+   near the beginning and end to check drift.
+
+Bridge firmware must capture edges using a hardware timer or GPIO interrupt,
+then send newline-terminated ASCII at **115200 baud, 8N1**. For example,
+`TTL,1,R,42,1234567` means channel 1, rising edge (`F` means falling), sequence
+42, and device timestamp 1234567 microseconds. Use one sequence counter across
+all channels and one monotonic device timebase. Extend timer wraparound before
+transmission. Use a bounded firmware buffer outside the interrupt handler and
+allocate the sequence at capture so dropped events leave detectable gaps.
+Wait for the bridge to finish booting if opening its serial port resets it.
+
+The session's `ttl_events.jsonl` records both device microseconds and host
+receipt time in the same `time.perf_counter()` clock as `frames.jsonl`.
+Serial buffering can give several edges the same host receipt time. Use
+device timestamps for edge-to-edge measurements and the LED to match the video.
+The manifest's `ttl` entry reports counts, sequence gaps and input errors.
+Inspect that entry before using the sync timeline. Video can still be saved
+after a bridge disconnect.
 
 ## Vicon Nexus at 50 Hz
 

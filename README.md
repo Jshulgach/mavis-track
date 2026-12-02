@@ -88,6 +88,11 @@ dialog; detailed diagnostics are saved with each trial. See the
 [Vicon synchronization workflow](docs/vicon-sync.md) for hardware wiring,
 alignment reports and separate synchronized replay.
 
+**Future hardware support:** Validate USB serial TTL capture end to end with an
+OptiHub, a compatible digital input bridge, and a Vicon Lock Lab. The recorder
+currently has simulated-device test coverage. See the
+[TTL recording setup](docs/optitrack-recording.md#record-ttl-and-led-sync-markers).
+
 ## Control MAVIS from another app
 
 MAVIS 0.3.0 supports local recording control for webcams and OptiTrack. Start

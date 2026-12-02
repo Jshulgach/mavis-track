@@ -26,7 +26,7 @@ class CameraRecording:
 
     def __init__(self, directory, *, nominal_fps=100., camera_ids=(), camera_settings=(), queue_size=32,
                  trial_name="trial", session_metadata=None, calibration_path=None, codec="MJPG",
-                 require_all_cameras=False):
+                 require_all_cameras=False, ttl_port=None):
         if not 0 < nominal_fps <= 1000:
             raise ValueError("Video playback FPS must be between 0 and 1000")
         if type(queue_size) is not int or queue_size < 1:
@@ -74,14 +74,27 @@ class CameraRecording:
         self.started = time.perf_counter()
         self.started_utc = datetime.now(timezone.utc).isoformat()
         (self.directory / "frames.jsonl").touch()
-        self._write_manifest(False)
         self._thread = threading.Thread(target=self._run, name="camera-recorder", daemon=True)
+        self._ttl = None
+        if ttl_port:
+            from ._ttl_serial import SerialTtlRecording
+
+            self._ttl = SerialTtlRecording(self.directory, ttl_port, self._stop)
+        try:
+            self._write_manifest(False)
+        except BaseException:
+            if self._ttl is not None:
+                self._ttl.close()
+            raise
+        if self._ttl is not None:
+            self._ttl.start()
         self._thread.start()
 
     def status(self):
         with self._lock:
             return {"written": self.written, "dropped": self.dropped, "error": self.error,
                         "pending": self._queue.qsize() + sum(q.qsize() for q in self._camera_queues.values()), "active": not self._stop.is_set(),
+                        "ttl": self._ttl.status() if self._ttl is not None else None,
                         "sdk_missing": sum(s['sdk_missing'] for s in self.diagnostics.cameras.values()),
                         "sdk_discontinuities": sum(s['sdk_resets_or_duplicates'] for s in self.diagnostics.cameras.values())}
 
@@ -152,8 +165,10 @@ class CameraRecording:
                     "video": "Timestamped per-camera AVI (no tracking overlays)",
                     "timing": "frames.jsonl; nominal video FPS does not preserve variable timing",
                     "sync": "sync.jsonl contains sampled configuration, not electrical input edges",
-                    "input_edge_recording_supported": False,
+                    "input_edge_recording_supported": self._ttl is not None,
                     "frames_written": self.written, "queue_items_dropped": self.dropped, "error": self.error}
+        if self._ttl is not None:
+            data["ttl"] = self._ttl.status()
         data['acquisition_diagnostics'] = self.acquisition_diagnostics.summary()
         data['performance_by_camera'] = self.performance
         data["frames_per_camera"] = dict(self.frames_per_camera)
@@ -258,6 +273,8 @@ class CameraRecording:
             self._stop.set()
         finally:
             self._stop.set()
+            if self._ttl is not None:
+                self._ttl.join()
             with self._lock:
                 camera_threads = list(self._camera_threads.values())
             for thread in camera_threads:

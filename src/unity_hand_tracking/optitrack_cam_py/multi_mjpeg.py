@@ -378,7 +378,7 @@ class CameraManager:
                 return self._sample_sync_status()
 
     def start_recording(self, directory, *, nominal_fps=100., trial_name="trial", session_metadata=None,
-                        calibration_path=None, codec="MJPG"):
+                        calibration_path=None, codec="MJPG", ttl_port=None):
         from mavis_track._camera_recording import CameraRecording
         with self._stop_lock:
             if self._shutdown or not self.workers:
@@ -395,7 +395,7 @@ class CameraManager:
                                             camera_ids=self.camera_indices,
                                             camera_settings=[dict(worker.capture_settings) for worker in self.workers],
                                             trial_name=trial_name, session_metadata=metadata,
-                                            calibration_path=calibration_path, codec=codec)
+                                            calibration_path=calibration_path, codec=codec, ttl_port=ttl_port)
             self.recorder.sync(self.get_sync_status())
             return self.recorder
 

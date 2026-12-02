@@ -508,6 +508,15 @@ class StereoHandTrackerGUI(QMainWindow):
         self.record_codec_combo.addItem("MJPG — smaller, lossy recording", "MJPG")
         self.record_codec_combo.addItem("FFV1 — lossless decoded frames", "FFV1")
         sync_layout.addWidget(self.record_codec_combo)
+        self.ttl_checkbox = QCheckBox("Record TTL edges from USB serial")
+        sync_layout.addWidget(self.ttl_checkbox)
+        self.ttl_port_edit = QLineEdit()
+        self.ttl_port_edit.setPlaceholderText("TTL bridge serial port (e.g. COM4)")
+        self.ttl_port_edit.setAccessibleName("TTL bridge serial port")
+        sync_layout.addWidget(self.ttl_port_edit)
+        self.ttl_status = QLabel("TTL recording off")
+        self.ttl_status.setWordWrap(True)
+        sync_layout.addWidget(self.ttl_status)
         self.record_status = QLabel("Recording: off")
         self.record_status.setWordWrap(True)
         control_layout.addWidget(self.record_status)
@@ -1038,6 +1047,19 @@ class StereoHandTrackerGUI(QMainWindow):
             self._dashboard_modes.error = None
         self._dashboard_modes.apply()
 
+    def _show_ttl_status(self, status, *, finished=False):
+        if status is None:
+            self.ttl_status.setText("TTL recording off")
+            return
+        counts = f"{status['edges']} edges"
+        if status["error"]:
+            self.ttl_status.setText(f"TTL input error ({counts} saved): {status['error']}")
+            return
+        if status["malformed"] or status["missing_sequences"] or status["sequence_discontinuities"]:
+            counts += (f" · {status['malformed']} malformed · {status['missing_sequences']} missing"
+                       f" · {status['sequence_discontinuities']} sequence discontinuities")
+        self.ttl_status.setText(f"TTL {status['port']} · {counts}" + (" saved" if finished else ""))
+
     def _toggle_recording(self, *, directory=None):
         manager = self._capture_manager()
         if manager is None:
@@ -1061,9 +1083,13 @@ class StereoHandTrackerGUI(QMainWindow):
                         return
                     directory = trial_directory(parent, name)
                 calibration_path = getattr(self._wilor_session, 'calibration_path', None) or CALIBRATION_FILE
+                ttl_port = self.ttl_port_edit.text().strip() if self.ttl_checkbox.isChecked() else None
+                if ttl_port == "":
+                    raise ValueError("Enter the TTL bridge serial port in Recording / sync setup")
                 manager.start_recording(directory, nominal_fps=self.record_fps.value(), trial_name=name,
                                         calibration_path=calibration_path,
                                         codec=self.record_codec_combo.currentData(),
+                                        ttl_port=ttl_port,
                                         session_metadata=dict(nexus_trial_name=name, inference_model=self.inference_model,
                                                               camera_preview_enabled=self.camera_preview_checkbox.isChecked(),
                                                               nexus_trigger='UDP requests' if remote else 'external device',
@@ -1197,6 +1223,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.record_status.setText("Recording error — see details" if self._record_stop_error else
                                       f"Saved · {status['written']} frames · {status['dropped']} queue drops")
             self.record_status.setToolTip(f"{recording.directory}\n{self._record_stop_error or status}")
+            self._show_ttl_status(status.get("ttl"), finished=True)
             self._active_recording = None
             if self._nexus_error:
                 self.record_status.setText("Saved video · Nexus trigger error — see log")
@@ -1224,8 +1251,11 @@ class StereoHandTrackerGUI(QMainWindow):
             self.record_status.setToolTip(issue)
         self.record_fps.setEnabled(recorder is None)
         self.record_codec_combo.setEnabled(recorder is None)
+        self.ttl_checkbox.setEnabled(recorder is None)
+        self.ttl_port_edit.setEnabled(recorder is None)
         if recorder is not None:
             status = recorder.status()
+            self._show_ttl_status(status.get("ttl"))
             problems = status['dropped'] + status.get('sdk_missing', 0) + status.get('sdk_discontinuities', 0)
             self.record_status.setText("Recording error — see details" if status['error'] else
                                       f"REC · {status['written']} frames · " + ("gap/drop warning" if problems else "OK"))
@@ -1250,6 +1280,11 @@ class StereoHandTrackerGUI(QMainWindow):
                     self.record_status.setText("REC armed · waiting for camera frames")
                 elif fresh < len(manager.workers) and not self._nexus_error and not status['error']:
                     self.record_status.setText("REC · camera stall — see log")
+            if ttl := status.get("ttl"):
+                if ttl["error"] or ttl["malformed"] or ttl["missing_sequences"] or ttl["sequence_discontinuities"]:
+                    self.record_status.setText(self.record_status.text() + " · TTL warning")
+                else:
+                    self.record_status.setText(self.record_status.text() + f" · TTL {ttl['edges']} edges")
         if manager is not None and hasattr(manager, "get_sync_status"):
             status = manager.get_sync_status()
             if status.get("available"):

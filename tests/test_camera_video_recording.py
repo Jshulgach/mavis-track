@@ -1,5 +1,6 @@
 """Video acquisition must survive inference stalls and expose recording loss."""
 import json
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -14,6 +15,88 @@ from unity_hand_tracking.optitrack_cam_py.multi_mjpeg import CameraWorker
 
 def rows(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_serial_ttl_recording_preserves_edges_and_reports_loss(monkeypatch, tmp_path):
+    from collections import deque
+
+    chunks = deque([b"TTL,1,R,42,", b"1000\r\ninvalid\nTTL,2,F,44,1200\n"])
+    disconnected = threading.Event()
+    closed = threading.Event()
+
+    class Bridge:
+        def __init__(self, port, *, baudrate, timeout):
+            assert port == "COM4" and baudrate == 115200
+            self.timeout = timeout
+
+        def reset_input_buffer(self):
+            pass
+
+        @property
+        def in_waiting(self):
+            return len(chunks[0]) if chunks else 0
+
+        def read(self, size):
+            if chunks:
+                return chunks.popleft()
+            disconnected.wait(self.timeout)
+            if disconnected.is_set():
+                raise OSError("Bridge disconnected")
+            return b""
+
+        def close(self):
+            closed.set()
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=Bridge))
+    directory = tmp_path / "session"
+    writer = recording.CameraRecording(directory, ttl_port="COM4")
+    try:
+        writer.frame(0, np.zeros((48, 64, 3), np.uint8), {"host_received_monotonic": time.perf_counter()})
+        disconnected.set()
+        assert closed.wait(2)
+    finally:
+        writer.close()
+
+    edges = rows(directory / "ttl_events.jsonl")
+    assert [(row["channel"], row["edge"], row["sequence"], row["device_timestamp_us"])
+            for row in edges] == [(1, "rising", 42, 1000), (2, "falling", 44, 1200)]
+    assert all(row["host_received_monotonic"] >= writer.started for row in edges)
+    manifest = json.loads((directory / "manifest.json").read_text())
+    assert manifest["complete"] and manifest["input_edge_recording_supported"]
+    assert manifest["ttl"]["edges"] == 2
+    assert manifest["ttl"]["malformed"] == manifest["ttl"]["missing_sequences"] == 1
+    assert manifest["ttl"]["error"] == "Bridge disconnected"
+
+
+def test_serial_ttl_drains_buffered_edges_at_stop(monkeypatch, tmp_path):
+    from mavis_track._ttl_serial import SerialTtlRecording
+
+    backlog = b"TTL,1,R,1,1000\nTTL,1,F,2,2000\nTTL,1,"
+
+    class Bridge:
+        in_waiting = len(backlog)
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def reset_input_buffer(self):
+            pass
+
+        def read(self, size):
+            assert size == len(backlog)
+            return backlog
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=Bridge))
+    stop = threading.Event()
+    recorder = SerialTtlRecording(tmp_path, "COM4", stop)
+    stop.set()
+    recorder.start()
+    recorder.join()
+    assert [edge["sequence"] for edge in rows(tmp_path / recorder.filename)] == [1, 2]
+    assert recorder.status()["malformed"] == 1
 
 
 def test_require_all_cameras_marks_missing_source_incomplete(tmp_path):
