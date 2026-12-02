@@ -21,6 +21,7 @@ import numpy as np
 
 try:
     from .config import (
+        CAMERA_EXPOSURE,
         ARUCO_DICT,
         CALIBRATION_DIR,
         CALIBRATION_FILE,
@@ -33,6 +34,7 @@ try:
     from .multi_mjpeg import CameraManager
 except ImportError:
     from config import (
+        CAMERA_EXPOSURE,
         ARUCO_DICT,
         CALIBRATION_DIR,
         CALIBRATION_FILE,
