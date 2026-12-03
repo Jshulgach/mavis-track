@@ -69,12 +69,12 @@ must also be tested on each supported desktop.
 
 Grant camera permission to the terminal or Python application on macOS. On
 Linux, camera access requires the correct device permissions. MediaPipe Tasks
-loads EGL even for CPU inference, and the standard OpenCV wheel can also need
-libGL. On Ubuntu or Debian, install these runtimes if they are missing:
+loads EGL and OpenGL ES even for CPU inference, and the standard OpenCV wheel
+can also need libGL. On Ubuntu or Debian, install these runtimes if they are missing:
 
 ```bash
 sudo apt-get update
-sudo apt-get install libegl1 libgl1
+sudo apt-get install libegl1 libgles2 libgl1
 ```
 
 OptiTrack uses an optional compiled Windows binding. Download the SDK separately,
