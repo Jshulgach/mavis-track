@@ -30,7 +30,7 @@ dependencies = [
   "numpy>=1.24",
   "opencv-contrib-python>=4.8",
   "mediapipe==1.2.3; platform_system != 'Darwin' or platform_machine != 'x86_64'",
-  "mediapipe==0.10.14; platform_system == 'Darwin' and platform_machine == 'x86_64'",
+  "mediapipe==0.10.15; platform_system == 'Darwin' and platform_machine == 'x86_64'",
   "scipy>=1.10",
   "tqdm>=4.66",
 ]
