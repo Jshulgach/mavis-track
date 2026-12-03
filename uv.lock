@@ -1040,7 +1040,7 @@ wheels = [
 
 [[package]]
 name = "mavis-track"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "." }
 dependencies = [
     { name = "mediapipe", version = "0.10.15", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
