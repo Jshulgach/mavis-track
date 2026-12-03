@@ -5,9 +5,11 @@ See `pyproject.toml` and `uv.lock` for dependencies.
 
 ## MediaPipe
 
-MediaPipe 0.10.14 supplies the legacy Solutions API used by this release.
-Google distributes MediaPipe under Apache License 2.0. The Python package is
-obtained from the package index, not vendored by MAVIS.
+MediaPipe Tasks supplies the Python tracking runtime on Windows, Linux and
+Apple Silicon. Intel Macs use MediaPipe 0.10.14's Solutions API.
+Google distributes the MediaPipe source under Apache License 2.0. MAVIS
+installs the Python package from the package index and downloads versioned
+model assets directly from [Google's MediaPipe project](https://developers.google.com/edge/mediapipe/solutions/vision).
 
 ## Desktop Qt dependencies
 

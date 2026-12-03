@@ -3,6 +3,36 @@
 The default `mavis-track demo` processes one webcam or video with no
 calibration. The Python frame API can use any caller-owned image source.
 
+## Staged calibration
+
+Webcam and OptiTrack calibration follow the same two stages. Keep the cameras
+and lens settings fixed throughout.
+
+1. **Intrinsics.** Show the ChArUco board to one camera at a time, close enough
+   for it to resolve the corners. Vary the board's position, depth, and tilt
+   between captures. The default target is 36 captures per camera. Press Space
+   when ready for the next camera.
+2. **Alignment.** After intrinsics pass the quality checks, show the board to
+   overlapping camera pairs. Each pair needs at least six common corners in a
+   capture. Collect a connected chain of pairs, such as 0–1, 1–2, and 2–3 for
+   four cameras. The solver holds intrinsics fixed while fitting the alignment.
+
+Press Space to pause or resume. Press Q to advance after at least 20 intrinsic
+captures for the current camera, or to finish alignment once pairs with at least
+20 captures connect all cameras. Alignment finishes automatically when pairs
+meeting the full capture target connect all cameras. Esc cancels and preserves
+the active calibration.
+
+Observation checkpoints beside the calibration file preserve detected corners,
+IDs, camera information, board geometry, and fitted intrinsics as available.
+Use [webcam calibration resume](webcams.md#calibrate) to continue an interrupted
+webcam capture. Replay needs a complete observation archive. To replay a
+specific archive into a separate output, pass both paths explicitly.
+
+```bash
+mavis-track replay-calibration path/to/calibration_observations_TIMESTAMP.npz --output outputs/recovered_calibration.npz
+```
+
 ## Calibrated webcams
 
 ```bash
@@ -203,6 +233,38 @@ location in the capture volume; validate against known distances in your workspa
 For the estimator accuracy audit and equal-priority hand/whole-body roadmap, see
 [the MMPose comparison](mmpose-comparison.md).
 
+
+## Validate measurements in your workspace
+
+Use a rigid ChArUco target with the configured board layout. Measure the physical
+distance between two printed corner centers. For example, if corners 0 and 19
+are 200 mm apart, run the following command. Choose `webcam` or `optitrack`
+to match the rig.
+
+```bash
+mavis-track validate-calibration --backend optitrack --distance-mm 200 --corner-ids 0 19
+```
+
+Place the target on a stationary support at the requested workspace location
+with both corners visible to at least two cameras. Press Space to start the
+trial. By default MAVIS collects 60 fresh samples at up to 10 Hz, with two
+visits per location. Use the same fixture to reproduce the target pose between
+visits. Q saves and stops. Esc cancels while retaining completed trials and
+available partial samples. Run `mavis-track validate-calibration --help` to
+customize the locations, trial count, sampling, or calibration file.
+
+Each run saves `report.json` and `samples.csv` under
+`outputs/calibration_validation/`. The report includes signed distance error,
+distance RMSE, 3D endpoint jitter, and return-to-position displacement.
+Coordinates are in millimeters in the first calibrated camera's frame. The
+validator keeps the calibration fixed and triangulates the endpoints without
+imposing the entered distance. Jitter includes target motion, and repeatability
+includes repositioning error. Host receipt times do not establish synchronized
+exposure.
+
+Using the calibration board checks consistency. For independent validation, use
+a separate rigid target of the same layout, measure the corner spacing
+independently, and pass `--independent-target` to record that choice.
 
 ## IR illumination
 

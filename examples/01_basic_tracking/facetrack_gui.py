@@ -18,7 +18,7 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QCheckBox, QLineEdit, QPushButton, QFileDialog, QGroupBox,

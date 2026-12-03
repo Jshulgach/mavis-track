@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Install Linux graphics runtimes
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgles2 libgl1
       - name: Build and install the base wheel
         shell: bash
         run: |
@@ -44,6 +49,9 @@ jobs:
           python -m build
           python -m pip install dist/*.whl
           python scripts/check_dependencies.py
+      - name: Prefetch MediaPipe Tasks models
+        if: matrix.os != 'macos-15-intel'
+        run: python -m mavis_track models
       - name: Consumer smoke without desktop extras
         shell: bash
         run: |

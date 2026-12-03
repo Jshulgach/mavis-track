@@ -185,6 +185,9 @@ def build_parser() -> argparse.ArgumentParser:
     capture.add_arguments(subparsers.add_parser(
         "control", help="check, start, or stop a local MAVIS recording"))
 
+    models_parser = subparsers.add_parser("models", help="prefetch the MediaPipe Tasks model files")
+    models_parser.add_argument("tracking_modes", nargs="*", metavar="MODE",
+                               help="model to download: hands, face, pose, or holistic; defaults to all")
     gui_parser = subparsers.add_parser("gui", help="launch the advanced multi-camera hands dashboard")
     _add_backend_argument(gui_parser)
     gui_mode = gui_parser.add_mutually_exclusive_group()
@@ -429,6 +432,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "models":
+        from mavis_track._mediapipe_models import MODELS, model_path
+        modes = args.tracking_modes or MODELS
+        unknown = set(modes) - MODELS.keys()
+        if unknown:
+            parser.error(f"Unknown tracking model: {', '.join(sorted(unknown))}")
+        try:
+            for mode in modes:
+                print(f"{mode}: {model_path(mode)}")
+        except (OSError, RuntimeError) as exc:
+            print(f"MAVIS models: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
     if args.command == "replay-calibration":
         from ._calibration_replay import main as replay_calibration_main
         forwarded = ["--backend", args.backend]

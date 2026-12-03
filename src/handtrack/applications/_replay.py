@@ -34,7 +34,7 @@ def _draw_landmarks(canvas, landmarks, valid=None):
 
 
 def _draw_body(canvas, landmarks, visibility, threshold=0.5):
-    from mediapipe.python.solutions.pose import POSE_CONNECTIONS
+    from mavis_track._mediapipe import POSE_CONNECTIONS
     height, width = canvas.shape[:2]
     points = [tuple((np.clip(point[:2], 0, 1) * [width - 1, height - 1]).astype(int))
               if np.isfinite(point).all() and np.isfinite(score) and score >= threshold else None

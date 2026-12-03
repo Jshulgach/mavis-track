@@ -15,7 +15,7 @@ import argparse
 import numpy as np
 import cv2
 from tqdm import tqdm
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 import sys
 
 # Add parent directory to path if handtrack is not installed

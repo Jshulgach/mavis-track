@@ -21,7 +21,7 @@ from pathlib import Path
 # Preload MediaPipe before importing cv2/PyQt native stacks.
 # This minimizes Windows DLL initialization order conflicts.
 try:
-    importlib.import_module("mediapipe")
+    importlib.import_module("mavis_track._mediapipe")
     _MP_PRELOAD_OK = True
     _MP_PRELOAD_ERROR = ""
 except Exception as _mp_exc:
@@ -141,15 +141,8 @@ def _preload_mediapipe_runtime() -> tuple[bool, str]:
     `_framework_bindings` is imported later in the session.
     """
     try:
-        mp = importlib.import_module("mediapipe")
+        importlib.import_module("mavis_track._mediapipe")
 
-        if not hasattr(mp, "solutions") or not hasattr(mp.solutions, "hands"):
-            version = getattr(mp, "__version__", "unknown")
-            return (
-                False,
-                "Installed mediapipe package does not expose the legacy Hands API "
-                f"(found version {version}). Install `mediapipe==0.10.14`.",
-            )
         return True, ""
     except Exception as exc:
         return False, str(exc)

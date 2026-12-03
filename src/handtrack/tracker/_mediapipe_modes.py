@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 
 
 class TrackingMode(str, Enum):

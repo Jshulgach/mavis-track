@@ -64,7 +64,7 @@ class HandTracker:
                             ("tracking_confidence", tracking_confidence)):
             if not np.isfinite(value) or not 0 <= value <= 1:
                 raise ValueError(f"{name} must be between 0 and 1")
-        import mediapipe as mp
+        from mavis_track import _mediapipe as mp
         self._solution = mp.solutions.hands.Hands(
             max_num_hands=max_hands, min_detection_confidence=confidence,
             min_tracking_confidence=tracking_confidence)

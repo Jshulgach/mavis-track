@@ -37,6 +37,11 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    if os.environ.get("GITHUB_REF_TYPE") == "tag" or os.environ.get("GITHUB_EVENT_NAME") == "release":
+        tag = os.environ.get("GITHUB_REF_NAME")
+        expected_tag = f"v{project['version']}"
+        if tag != expected_tag:
+            parser.error(f"Release tag {tag!r} does not match package version. Expected {expected_tag}.")
     published = already_published(project["name"], project["version"], args.dist, args.index)
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:

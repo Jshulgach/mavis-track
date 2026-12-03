@@ -1,7 +1,7 @@
 import os
 import cv2
 import numpy as np
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 from tqdm import tqdm
 
 
@@ -55,12 +55,16 @@ class FaceTracker:
             print(f"Using video source: {source} (mode: {self.mode})")
 
         # Initialize MediaPipe Face Mesh
-        self.face_mesh = mp.solutions.face_mesh.FaceMesh(
-            max_num_faces=max_faces,
-            refine_landmarks=refine_landmarks,
-            min_detection_confidence=confidence,
-            min_tracking_confidence=0.5
-        )
+        try:
+            self.face_mesh = mp.solutions.face_mesh.FaceMesh(
+                max_num_faces=max_faces,
+                refine_landmarks=refine_landmarks,
+                min_detection_confidence=confidence,
+                min_tracking_confidence=0.5
+            )
+        except Exception:
+            self.cap.release()
+            raise
 
         # Drawing specs
         self.drawing_spec = mp.solutions.drawing_utils.DrawingSpec(

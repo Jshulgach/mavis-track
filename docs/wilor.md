@@ -111,6 +111,8 @@ Use the [installation audit and private transfer-kit workflow](wilor-install-aud
 to prepare the wheels and assets on an online PC, then install locally on the
 RTX computer. The target does not need Git, a compiler or Python package indexes.
 Windows/Python, NVIDIA and camera-driver prerequisites still apply.
+To switch between WiLoR and MediaPipe offline, also prepare and transfer
+the [MediaPipe Tasks model cache](installation.md#mediapipe-models).
 
 ## Isolated Windows environment
 

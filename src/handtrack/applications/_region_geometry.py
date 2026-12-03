@@ -113,7 +113,7 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
 
 def draw_calibrated_regions(canvas, view_rects, observations):
     """Draw all selected regions to the same scale and centre within each view."""
-    import mediapipe as mp
+    from mavis_track import _mediapipe as mp
 
     if not observations:
         return

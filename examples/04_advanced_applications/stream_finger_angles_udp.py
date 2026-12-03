@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import cv2
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 import numpy as np
 from PyQt5 import QtCore, QtGui, QtWidgets
 

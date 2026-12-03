@@ -1,7 +1,7 @@
 import os
 import cv2
 import csv
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 import numpy as np
 from tqdm import tqdm
 import time

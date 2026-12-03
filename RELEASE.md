@@ -1,19 +1,9 @@
 # MAVIS release checklist
 
-Distribution: `mavis-track`; import: `mavis_track`; version: 0.1.0.
-Version 0.1.0 was published to [PyPI](https://pypi.org/project/mavis-track/0.1.0/)
-and [TestPyPI](https://test.pypi.org/project/mavis-track/0.1.0/) on October 4,
-2026. Both indexes' files match the reviewed artifacts. Fresh downloaded-wheel
-installs passed command, API, and record/replay/export checks on Windows;
-the production GUI extra also passed its dependency/Qt check.
-
-The [full remote CI matrix](https://github.com/Jshulgach/mavis-track/actions/runs/37258294168)
-passes on Windows, Linux, Intel Mac, and Apple Silicon Mac with Python 3.10–3.12:
-115 tests per platform job, positive-hand video inference, installed-wheel
-consumer checks, and the quality job.
-Native Mac/Linux webcam and visible desktop checks remain separate validation
-work. Apple Silicon's known MediaPipe wheel metadata warning is documented in
-`docs/troubleshooting.md`; native tracking still must succeed. For subsequent releases:
+The distribution is `mavis-track` and the Python import is `mavis_track`. Check
+the version in `pyproject.toml` and the [PyPI release history](https://pypi.org/project/mavis-track/#history)
+before preparing a release. Native Mac and Linux webcam and desktop checks are
+separate from the software matrix.
 
 CI runs automatically for pull requests and pushes to `main`, with one matrix
 per PR update. Manual CI can select a platform/Python version for investigation;
@@ -33,7 +23,8 @@ the reusable validation used by publishing always runs the complete matrix.
    production publishing.
 6. Publish TestPyPI through the manual workflow; test a fresh install using the
    built wheel or the TestPyPI package with dependencies from PyPI.
-7. Check PyPI name availability again immediately before production publication.
+7. Verify the release tag matches the package version and review which artifacts
+   are already present on PyPI.
 8. Publish a reviewed release. Both publishing workflows depend on the complete
    CI workflow; they cannot bypass failed platform checks. An index lookup skips
    upload when all built filenames are already published. Partial uploads can
@@ -57,12 +48,10 @@ Review any repository-history distribution obligations separately.
 
 ## Manual publication from Windows PowerShell
 
-The following records the 0.1.0 publication procedure; that version is already
-uploaded and its files must not be uploaded again. For a new release, update the
-version and artifact paths below after completing the platform checks above. These
-commands build once, upload to TestPyPI, verify that download, and then upload
-the same files to PyPI. Stop if any command fails. Uploading is a separate
-manual action; these commands do not run the GitHub validation workflow.
+Run these commands from the repository checkout with Python 3.11 or 3.12 after the platform checks pass
+and the new release version is set. Build once, verify the TestPyPI download,
+then upload the same artifacts to PyPI. Stop if any command fails. Manual
+uploads run independently of GitHub validation.
 
 Create verified accounts and an API token for each site:
 [TestPyPI tokens](https://test.pypi.org/manage/account/#api-tokens) and
@@ -75,18 +64,19 @@ See the [PyPI token instructions](https://pypi.org/help/#apitoken) and
 Build and check the artifacts:
 
 ```powershell
-Set-Location 'C:\Users\jonat\Documents\GitHub\Hand-Landmark-Tracker'
 python -m venv .venv-release
 $mavisReleasePython = '.\.venv-release\Scripts\python.exe'
 & $mavisReleasePython -m pip install --upgrade pip build twine
-& $mavisReleasePython -m build --outdir dist\mavis-track-0.1.0
-& $mavisReleasePython -m twine check dist\mavis-track-0.1.0\*
+$mavisVersion = & $mavisReleasePython -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+$mavisDist = "dist\mavis-track-$mavisVersion"
+& $mavisReleasePython -m build --outdir $mavisDist
+& $mavisReleasePython -m twine check "$mavisDist\*"
 ```
 
 Publish to TestPyPI:
 
 ```powershell
-& $mavisReleasePython -m twine upload --repository testpypi --username __token__ dist\mavis-track-0.1.0\*
+& $mavisReleasePython -m twine upload --repository testpypi --username __token__ "$mavisDist\*"
 ```
 
 Verify a fresh TestPyPI download. The package wheel comes from TestPyPI;
@@ -95,8 +85,8 @@ its dependencies come from the normal PyPI index:
 ```powershell
 python -m venv .venv-testpypi
 $mavisTestPython = '.\.venv-testpypi\Scripts\python.exe'
-& $mavisTestPython -m pip download --no-deps --no-cache-dir --index-url https://test.pypi.org/simple/ --dest dist\testpypi 'mavis-track==0.1.0'
-& $mavisTestPython -m pip install --index-url https://pypi.org/simple/ dist\testpypi\mavis_track-0.1.0-py3-none-any.whl
+& $mavisTestPython -m pip download --no-deps --no-cache-dir --index-url https://test.pypi.org/simple/ --dest dist\testpypi "mavis-track==$mavisVersion"
+& $mavisTestPython -m pip install --index-url https://pypi.org/simple/ "dist\testpypi\mavis_track-$mavisVersion-py3-none-any.whl"
 & $mavisTestPython -m pip check
 Copy-Item scripts\consumer_smoke.py "$env:TEMP\mavis-testpypi-smoke.py"
 & $mavisTestPython "$env:TEMP\mavis-testpypi-smoke.py"
@@ -106,10 +96,10 @@ Publish the same checked artifacts to real PyPI after TestPyPI and platform
 validation pass, using the PyPI token at the prompt:
 
 ```powershell
-& $mavisReleasePython -m twine upload --repository pypi --username __token__ dist\mavis-track-0.1.0\*
+& $mavisReleasePython -m twine upload --repository pypi --username __token__ "$mavisDist\*"
 ```
 
-After publication, new users can install the desktop demo with
-`python -m pip install "mavis-track[gui]==0.1.0"` and run `mavis-track demo`.
-If release files change after an upload, bump the version in `pyproject.toml`
-and `src/mavis_track/__init__.py` and use a new version-specific artifact folder.
+After publication, users can install the desktop demo with
+`python -m pip install "mavis-track[gui]"` and run `mavis-track demo`.
+Published artifacts are immutable. Use a new package version and artifact
+directory for any subsequent upload.

@@ -105,7 +105,7 @@ class HandBodyTracker:
                 raise ValueError(f"{name} must be between 0 and 1")
         if not np.isfinite(max_gap) or max_gap <= 0:
             raise ValueError("max_gap must be positive finite seconds")
-        import mediapipe as mp
+        from mavis_track import _mediapipe as mp
         self._solution = mp.solutions.holistic.Holistic(
             smooth_landmarks=False, min_detection_confidence=confidence,
             min_tracking_confidence=tracking_confidence)

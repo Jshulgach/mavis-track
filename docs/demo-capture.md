@@ -38,7 +38,7 @@ coordinates. This checks the workflow, not tracking accuracy or cross-platform p
 
 ## Published tracking clip
 
-The README animation is the annotated output of the checked 180-frame CLI session
+[This annotated clip](media/mavis-hand-pose.mp4) is the output of the checked 180-frame CLI session
 above, captured November 17, 2026. It shows computed MediaPipe landmarks on
 `HandDynamic.mp4`, not the Studio window. The MP4 preserves the original output;
 the looping GIF uses 15 fps and an 800-pixel width without changing playback speed.

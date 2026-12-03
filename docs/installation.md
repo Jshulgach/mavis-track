@@ -1,10 +1,8 @@
 # Installation
 
-The current MAVIS source version is **0.2.0**. Published packages are available on
-[PyPI](https://pypi.org/project/mavis-track/). Updating the source version does not
-publish a new package; install from the checkout below to use the current source.
-Python 3.10–3.12, 64-bit, is required; Python 3.13 and newer
-are excluded because the pinned MediaPipe release does not provide those wheels.
+Install the latest published package from [PyPI](https://pypi.org/project/mavis-track/).
+To use changes from a source checkout, follow the editable installation steps below.
+Use 64-bit Python 3.10–3.12. Those versions are covered by the release matrix.
 
 ```bash
 python -m venv .venv
@@ -40,6 +38,27 @@ which MediaPipe also depends on; do not add `opencv-python` or headless
 variants into the same environment. A base install still includes MediaPipe's
 transitive dependencies and OpenCV's native runtime.
 
+## MediaPipe models
+
+Windows, Linux, and Apple Silicon use MediaPipe Tasks. Each tracking mode
+downloads its versioned model on first use and verifies its SHA-256 checksum.
+To prepare all four models in advance (about 35 MB total), run:
+
+```bash
+mavis-track models
+```
+
+Use `mavis-track models hands pose` to prepare only selected modes. Set
+`MAVIS_MEDIAPIPE_MODELS` to transfer or share the model directory, and set
+`MAVIS_MEDIAPIPE_OFFLINE=1` to disable automatic downloads. The command prints
+the model paths. Existing cached files must match the selected model version.
+
+Intel Macs continue to use MediaPipe Solutions because the current Tasks release
+has no Intel Mac wheel. The Intel Mac dependency still requires protobuf 4.x.
+With Tasks, the hand model uses the bundled complexity and the confidence
+thresholds available to each task. Track behaviour can differ from recordings
+made with the older models.
+
 ## Platform status
 
 The automated release matrix covers Windows x64, Linux x64, macOS Intel, and
@@ -48,10 +67,15 @@ that it has completed. Current local runtime evidence is recorded in the audit.
 Camera permissions, codecs, repeated device start/stop, and native display checks
 must also be tested on each supported desktop.
 
-Grant camera permission to the terminal/Python application on macOS. On Linux,
-OpenCV may need desktop system libraries such as libGL; camera access requires
-the correct device permissions. The base package is camera-free when embedded,
-but it uses the standard OpenCV wheel rather than a headless variant.
+Grant camera permission to the terminal or Python application on macOS. On
+Linux, camera access requires the correct device permissions. MediaPipe Tasks
+loads EGL and OpenGL ES even for CPU inference, and the standard OpenCV wheel
+can also need libGL. On Ubuntu or Debian, install these runtimes if they are missing:
+
+```bash
+sudo apt-get update
+sudo apt-get install libegl1 libgles2 libgl1
+```
 
 OptiTrack uses an optional compiled Windows binding. Download the SDK separately,
 install/build a binding for your interpreter, and set `OPTITRACK_CAM_PY_PATH`
@@ -79,8 +103,8 @@ both Qt runtimes and unrelated documentation tools into the tracker environment.
 For a focused source installation, use `python -m pip install -e ".[gui,stream]"`
 in the MAVIS environment. Add the other extras only for the workflows you use.
 Sphinx is not needed for MAVIS tracking; its documentation build uses the `docs`
-extra (MkDocs). MediaPipe still declares JAX/JAXlib, Matplotlib and sounddevice
-as dependencies, so those remain installed even for camera tracking.
+extra (MkDocs). MediaPipe brings its own dependencies, including Matplotlib and
+sounddevice. The legacy Intel Mac package also depends on JAX and JAXlib.
 
 Research datasets and trained weights are stored outside the checkout. See the
 [external-data guide](research-data.md) for `--data-dir`, `--video` and

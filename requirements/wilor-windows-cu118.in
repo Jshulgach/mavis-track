@@ -18,7 +18,7 @@ yacs==0.1.8
 pyrender==0.1.45
 trimesh==4.7.1
 chumpy @ git+https://github.com/mattloper/chumpy.git@580566eafc9ac68b2614b64d6f7aaa84eebb70da
-mediapipe==0.10.14
+mediapipe==1.2.3
 jax==0.4.35
 jaxlib==0.4.35
 PyQt5==5.15.11
