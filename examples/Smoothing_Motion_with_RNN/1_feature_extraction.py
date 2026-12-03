@@ -7,7 +7,7 @@ import os
 import cv2
 from tqdm import tqdm
 import numpy as np
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 from kalman_filter import Kalman3D
 
 

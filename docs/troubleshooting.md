@@ -17,17 +17,14 @@ mavis-track inspect-calibration --backend optitrack
 
 ## MediaPipe Import Errors
 
-MAVIS currently depends on the classic `mediapipe.solutions` API. Use the pinned package version from `pyproject.toml`.
+Reinstall MAVIS in the environment used to launch the CLI. The platform-specific
+MediaPipe pins are in `pyproject.toml`. Windows, Linux, and Apple Silicon use
+Tasks. Intel Mac uses Solutions.
 
-On Apple Silicon, `pip check` can report `mediapipe 0.10.14 is not supported on
-this platform` even after a successful installation. The upstream universal2
-wheel contains native Intel and ARM code, but its internal wheel tag lists only
-Intel. [MediaPipe's upstream issue](https://github.com/google-ai-edge/mediapipe/issues/6030)
-also records this metadata problem in a later release. CI accepts only the exact
-0.10.14 warning on Apple Silicon and requires native model initialization and
-frame processing to succeed. Additional dependency errors still fail validation.
-Actual import or tracking failures need investigation; they are not covered by
-this metadata exception.
+If the camera works but inference reports a missing model, run
+`mavis-track models` in an online environment to populate the
+[model cache](installation.md#mediapipe-models). For offline systems, copy the
+verified models and point `MAVIS_MEDIAPIPE_MODELS` at that directory.
 
 ## OptiTrack SDK Not Found
 

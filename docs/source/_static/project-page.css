@@ -1,0 +1,158 @@
+/* Research-project landing page. The rest of the site uses Material's theme. */
+.mavis-project {
+  --mavis-border: var(--md-default-fg-color--lightest);
+  --mavis-surface: var(--md-default-bg-color);
+  --mavis-tint: color-mix(in srgb, var(--md-typeset-a-color) 6%, var(--mavis-surface));
+  margin: 0 auto;
+  max-width: 54rem;
+}
+
+.mavis-project__hero {
+  padding: clamp(1.2rem, 3vw, 2.8rem) .5rem 1.35rem;
+  text-align: center;
+}
+
+.mavis-project__hero h1 {
+  color: var(--md-default-fg-color);
+  font-size: clamp(2.8rem, 8vw, 5.1rem);
+  font-weight: 760;
+  letter-spacing: -.065em;
+  line-height: 1;
+  margin: 0;
+}
+
+.mavis-project .mavis-project__name {
+  font-size: clamp(.95rem, 2.35vw, 1.5rem);
+  font-weight: 550;
+  line-height: 1.3;
+  margin: .5rem auto .65rem;
+}
+
+.mavis-project .mavis-project__summary {
+  color: var(--md-default-fg-color--light);
+  font-size: .86rem;
+  margin: 0 auto .5rem;
+  max-width: 50ch;
+}
+
+.mavis-project .mavis-project__author {
+  font-size: .75rem;
+  margin: .75rem 0 0;
+}
+
+.mavis-project__actions p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  justify-content: center;
+  margin: .9rem 0 .25rem;
+}
+
+.mavis-project .mavis-project__action {
+  align-content: center;
+  border: 1px solid var(--mavis-border);
+  border-radius: .3rem;
+  color: var(--md-default-fg-color);
+  display: inline-block;
+  font-size: .71rem;
+  font-weight: 650;
+  min-height: 2rem;
+  padding: .36rem .7rem;
+  text-decoration: none;
+}
+
+.mavis-project .mavis-project__action--primary {
+  background: var(--md-primary-fg-color);
+  border-color: var(--md-primary-fg-color);
+  color: var(--md-primary-bg-color);
+}
+
+.mavis-project .mavis-project__action:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.mavis-project .mavis-project__action:focus-visible {
+  outline: 2px solid var(--md-typeset-a-color);
+  outline-offset: 2px;
+}
+
+.mavis-project .mavis-project__figure {
+  border: 1px solid var(--mavis-border);
+  border-radius: .45rem;
+  margin: 0 auto 1.25rem;
+  max-width: 42rem;
+  overflow: hidden;
+}
+
+.mavis-project__figure video {
+  aspect-ratio: 1152 / 830;
+  background: #131923;
+  display: block;
+  height: auto;
+  width: 100%;
+}
+
+.mavis-project .mavis-project__figure figcaption {
+  color: var(--md-default-fg-color--light);
+  font-size: .72rem;
+  font-style: normal;
+  margin: 0;
+  max-width: none;
+  padding: .6rem .8rem;
+  text-align: left;
+}
+
+.mavis-project__figure figcaption p {
+  margin: 0;
+}
+
+.mavis-project__section {
+  border-top: 1px solid var(--mavis-border);
+  margin: 1.2rem auto 0;
+  max-width: 42rem;
+  padding: .8rem .2rem .3rem;
+}
+
+.mavis-project__section h2 {
+  font-size: 1.28rem;
+  font-weight: 680;
+  letter-spacing: -.025em;
+  margin: 0 0 .45rem;
+}
+
+.mavis-project__section--tinted {
+  background: var(--mavis-tint);
+  border: 1px solid var(--mavis-border);
+  border-radius: .45rem;
+  padding: .9rem;
+}
+
+.mavis-project__grid {
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mavis-project__card {
+  background: var(--mavis-tint);
+  border: 1px solid var(--mavis-border);
+  border-radius: .38rem;
+  font-size: .73rem;
+  padding: .63rem;
+}
+
+.mavis-project__card h3 {
+  font-size: .83rem;
+  font-weight: 680;
+  margin: 0;
+}
+
+.mavis-project__card p {
+  margin: .35rem 0 0;
+}
+
+@media (max-width: 580px) {
+  .mavis-project__grid {
+    grid-template-columns: 1fr;
+  }
+}

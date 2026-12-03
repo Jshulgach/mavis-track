@@ -20,7 +20,7 @@ LANDMARK_COLORS = {"hand": "#8bddba", "body": "#79b9eb", "face": "#cbb1fa"}
 
 @lru_cache(maxsize=3)
 def _connections(region):
-    from mediapipe import solutions
+    from mavis_track._mediapipe import solutions
 
     links = {
         "hand": solutions.hands.HAND_CONNECTIONS,

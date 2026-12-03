@@ -17,7 +17,7 @@ def results(*hands):
 
 
 def solution(monkeypatch, outputs):
-    import mediapipe as mp
+    from mavis_track import _mediapipe as mp
     queue = iter(outputs)
     state = {"closed": False}
     def process(image):

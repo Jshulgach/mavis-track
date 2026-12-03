@@ -39,7 +39,7 @@ except ModuleNotFoundError:
     from handtrack.tracker import HandTracker
 
 from pylsl import StreamInfo, StreamOutlet
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 
 
 def create_lsl_outlet(stream_name="HandLandmarks", num_landmarks=21, fps=30, max_hands=1):

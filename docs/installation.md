@@ -1,10 +1,8 @@
 # Installation
 
-The current MAVIS source version is **0.2.0**. Published packages are available on
-[PyPI](https://pypi.org/project/mavis-track/). Updating the source version does not
-publish a new package; install from the checkout below to use the current source.
-Python 3.10–3.12, 64-bit, is required; Python 3.13 and newer
-are excluded because the pinned MediaPipe release does not provide those wheels.
+Install the latest published package from [PyPI](https://pypi.org/project/mavis-track/).
+To use changes from a source checkout, follow the editable installation steps below.
+Use 64-bit Python 3.10–3.12. Those versions are covered by the release matrix.
 
 ```bash
 python -m venv .venv
@@ -39,6 +37,27 @@ Use only one OpenCV distribution. MAVIS selects `opencv-contrib-python`,
 which MediaPipe also depends on; do not add `opencv-python` or headless
 variants into the same environment. A base install still includes MediaPipe's
 transitive dependencies and OpenCV's native runtime.
+
+## MediaPipe models
+
+Windows, Linux, and Apple Silicon use MediaPipe Tasks. Each tracking mode
+downloads its versioned model on first use and verifies its SHA-256 checksum.
+To prepare all four models in advance (about 35 MB total), run:
+
+```bash
+mavis-track models
+```
+
+Use `mavis-track models hands pose` to prepare only selected modes. Set
+`MAVIS_MEDIAPIPE_MODELS` to transfer or share the model directory, and set
+`MAVIS_MEDIAPIPE_OFFLINE=1` to disable automatic downloads. The command prints
+the model paths. Existing cached files must match the selected model version.
+
+Intel Macs continue to use MediaPipe Solutions because the current Tasks release
+has no Intel Mac wheel. The Intel Mac dependency still requires protobuf 4.x.
+With Tasks, the hand model uses the bundled complexity and the confidence
+thresholds available to each task. Track behaviour can differ from recordings
+made with the older models.
 
 ## Platform status
 

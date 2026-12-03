@@ -29,6 +29,7 @@ theme:
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - footnotes
   - tables
   - toc:
@@ -39,8 +40,14 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
 
+extra_css:
+  - source/_static/project-page.css
+
 nav:
   - Home: index.md
+  - Demos:
+      - Browser demo: demo.md
+      - Demo capture guide: demo-capture.md
   - Installation: installation.md
   - Integration: integration.md
   - Research data: research-data.md

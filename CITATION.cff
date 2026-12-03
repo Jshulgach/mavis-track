@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: If you use MAVIS in your work, please cite this software.
+type: software
+title: 'MAVIS: Motion Analysis and Visual Interaction Suite'
+authors:
+  - given-names: Jonathan
+    family-names: Shulgach
+  - given-names: Lokesh
+    family-names: Sriram
+version: 0.3.0
+date-released: '2026-11-25'
+license: MIT
+repository-code: https://github.com/Jshulgach/mavis-track
+url: https://github.com/Jshulgach/mavis-track/releases/tag/v0.3.0

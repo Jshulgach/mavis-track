@@ -30,7 +30,7 @@ def observation(left=True, right=True, body=True, world=True):
 
 
 def install_model(monkeypatch, outputs):
-    import mediapipe as mp
+    from mavis_track import _mediapipe as mp
     outputs = iter(outputs)
     state = dict(calls=0, closed=False, options=None)
 

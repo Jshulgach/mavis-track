@@ -1,35 +1,21 @@
 # Releases
 
-## 0.2.0
+## Release history
 
-The current source version is **0.2.0**, with changes documented in
-[the changelog](https://github.com/Jshulgach/mavis-track/blob/main/CHANGELOG.md).
+See the [latest GitHub release](https://github.com/Jshulgach/mavis-track/releases/latest),
+[PyPI releases](https://pypi.org/project/mavis-track/#history), and
+[project changelog](https://github.com/Jshulgach/mavis-track/blob/main/CHANGELOG.md)
+for published versions and feature changes.
 
-- Add synchronized hand/body tracking, bounded long-session recording and shared-model
-  WiLoR inference across multiple camera views.
-- Improve OptiTrack recording and synchronization controls, model switching and
-  startup diagnostics.
-- Add offline calibration replay, preserve extended lens models during stereo fitting,
-  and provide capture tuning, manual capture and a small-screen calibration layout.
-
-The version update prepares the source and distribution metadata. Publishing
-TestPyPI/PyPI packages and a GitHub release are separate release steps described below.
-WiLoR still requires its separate environment and licensed MANO assets. Vendor SDKs
-and USB drivers are installed separately; physical accuracy and timing require rig validation.
-
-## One-Time Repository Setup
-
-Version 0.1.0 is published on PyPI and TestPyPI. Fresh Windows installs of
-both downloaded releases passed the command, API, and recording/replay/export
-checks. The production GUI extra also passed its dependency/Qt check.
-
-The [remote software matrix](https://github.com/Jshulgach/mavis-track/actions/runs/37258294168)
-passes on Windows, Linux, Intel Mac, and Apple Silicon Mac with Python 3.10–3.12,
-including 115 tests in each platform job, positive-hand video inference, and
-installed-wheel consumer checks.
+The [CI workflow](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml)
+tests Windows, Linux, Intel Mac, and Apple Silicon Mac with Python 3.10–3.12.
+Each platform job builds a wheel and checks inference on the bundled hand
+video, recording, replay, and export from the installed package.
 Native Mac/Linux webcam permissions and visible desktop behavior remain device
 checks. See [troubleshooting](troubleshooting.md) for MediaPipe's Apple Silicon
 wheel metadata warning and the required native runtime validation.
+
+## One-Time Repository Setup
 
 For automated releases and documentation deployment:
 
@@ -71,9 +57,10 @@ Expected outcome:
 
 ## PyPI
 
-Promote to PyPI only after the TestPyPI artifact has been installed and smoke-tested.
-Both upload workflows first run the full CI matrix. Already-published files are
-skipped, so a GitHub release for the manually published 0.1.0 does not upload it again.
+Promote to PyPI after installing and smoke-testing the TestPyPI artifact. Both
+upload workflows first run the full CI matrix. The PyPI workflow runs when a
+GitHub release is published or when triggered manually. A push to `main` runs
+CI and can deploy documentation. Already-published package files are skipped.
 
 ## Docs Deployment
 

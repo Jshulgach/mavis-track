@@ -44,6 +44,9 @@ jobs:
           python -m build
           python -m pip install dist/*.whl
           python scripts/check_dependencies.py
+      - name: Prefetch MediaPipe Tasks models
+        if: matrix.os != 'macos-15-intel'
+        run: python -m mavis_track models
       - name: Consumer smoke without desktop extras
         shell: bash
         run: |

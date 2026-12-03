@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Add an interactive calibrated 3D workspace and USB serial TTL edge logging
+  for OptiTrack trials.
+- Use MediaPipe Tasks on Windows, Linux, and Apple Silicon, with verified model
+  downloads and a `mavis-track models` prefetch command. Keep the Solutions
+  backend on Intel Macs.
+- Update the project site and README with the stereo reconstruction demo and
+  add Jelly Slap, Orbit Toss, Mirror Bloom, and Beat Garden to the browser
+  playground.
+- Add a software citation and verify release tags match the package version
+  before upload.
+
 ## mavis-track 0.3.0
 
 - Add headless webcam and OptiTrack video capture with localhost recording control.

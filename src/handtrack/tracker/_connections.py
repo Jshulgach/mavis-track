@@ -1,4 +1,4 @@
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 
 
 def get_3point_finger_indices():

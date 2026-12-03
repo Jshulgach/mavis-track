@@ -1,4 +1,4 @@
-include LICENSE THIRD_PARTY_NOTICES.md
+include LICENSE THIRD_PARTY_NOTICES.md CITATION.cff
 include src/unity_hand_tracking/*_Hand_Listener.cs
 recursive-exclude src *.dll *.pyd *.lib *.exe *.npz *.csv *.pdf
 recursive-include scripts *.py

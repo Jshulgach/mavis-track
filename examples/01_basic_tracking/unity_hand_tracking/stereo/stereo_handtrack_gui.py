@@ -16,7 +16,7 @@ import sys
 import time
 
 import cv2
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 import numpy as np
 
 # Import configuration and multi-camera tracker

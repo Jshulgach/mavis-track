@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
-authors = [{ name = "Jonathan Shulgach", email = "jshulgac@andrew.cmu.edu" }]
+authors = [
+  { name = "Jonathan Shulgach", email = "jshulgac@andrew.cmu.edu" },
+  { name = "Lokesh Sriram" },
+]
 keywords = ["hand-tracking", "mediapipe", "optitrack", "kinematics", "lsl"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -26,7 +29,8 @@ classifiers = [
 dependencies = [
   "numpy>=1.24",
   "opencv-contrib-python>=4.8",
-  "mediapipe==0.10.14",
+  "mediapipe==1.2.3; platform_system != 'Darwin' or platform_machine != 'x86_64'",
+  "mediapipe==0.10.14; platform_system == 'Darwin' and platform_machine == 'x86_64'",
   "scipy>=1.10",
   "tqdm>=4.66",
 ]

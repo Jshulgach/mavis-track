@@ -6,6 +6,7 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 | Command | Purpose |
 | --- | --- |
 | `demo` | One camera or video; no calibration; requires GUI extra |
+| `models [MODE ...]` | Prefetch verified [MediaPipe Tasks models](installation.md#mediapipe-models) for offline inference |
 | `gui --backend webcam` | Advanced multi-camera inference dashboard |
 | `gui --backend optitrack` | Advanced OptiTrack inference dashboard |
 | `gui --studio --backend webcam` | Explicit single-camera/video Studio |

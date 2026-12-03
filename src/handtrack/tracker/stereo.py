@@ -4,7 +4,7 @@ Stereo (Multi-Camera) Tracker module with parallel processing and FPS monitoring
 
 import cv2
 import numpy as np
-import mediapipe as mp
+from mavis_track import _mediapipe as mp
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed

@@ -75,9 +75,13 @@ class SerialTtlRecording:
                         with self._lock:
                             self._status["malformed"] += 1
                     else:
-                        event = dict(channel=channel, edge="rising" if edge == b"R" else "falling",
-                                     sequence=sequence, device_timestamp_us=tick,
-                                     host_received_monotonic=received)
+                        event = {
+                            "channel": channel,
+                            "edge": "rising" if edge == b"R" else "falling",
+                            "sequence": sequence,
+                            "device_timestamp_us": tick,
+                            "host_received_monotonic": received,
+                        }
                         self._stream.write(json.dumps(event) + "\n")
                         self._stream.flush()
                         with self._lock:

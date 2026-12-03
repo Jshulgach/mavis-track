@@ -1,4 +1,10 @@
+import { createJellySlap } from './jelly-slap.js';
+import { createOrbitToss } from './orbit-toss.js';
+import { createMirrorBloom } from './mirror-bloom.js';
+import { createBeatGarden } from './beat-garden.js';
+
 (function () {
+  const HANDS_ASSETS = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
   const MP_HAND_CONNECTIONS = [
     [0, 1], [1, 2], [2, 3], [3, 4],
     [0, 5], [5, 6], [6, 7], [7, 8],
@@ -33,7 +39,10 @@
         script.setAttribute('data-loaded', 'true');
         resolve();
       }, { once: true });
-      script.addEventListener('error', () => reject(new Error('Failed to load ' + src)), { once: true });
+      script.addEventListener('error', () => {
+        script.remove();
+        reject(new Error('Failed to load ' + src));
+      }, { once: true });
       document.head.appendChild(script);
     });
   }
@@ -43,12 +52,15 @@
       return mediaPipeLoader;
     }
 
-    mediaPipeLoader = Promise.all([
-      loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js'),
-    ]).then(() => {
+    const scriptUrl = HANDS_ASSETS + 'hands.js';
+    mediaPipeLoader = loadScriptOnce(scriptUrl).then(() => {
       if (!window.Hands) {
         throw new Error('MediaPipe Hands global not found');
       }
+    }).catch(error => {
+      document.querySelector('script[data-src="' + scriptUrl + '"]')?.remove();
+      mediaPipeLoader = null;
+      throw error;
     });
 
     return mediaPipeLoader;
@@ -59,7 +71,7 @@
       return threeLoader;
     }
 
-    threeLoader = loadScriptOnce('https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.min.js').then(() => {
+    threeLoader = loadScriptOnce('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js').then(() => {
       if (!window.THREE) {
         throw new Error('Three.js global not found');
       }
@@ -85,10 +97,74 @@
     const pinchBadge = root.querySelector('[data-ht-pinch-badge]');
     const ctx = canvas.getContext('2d');
     const modeButtons = root.querySelectorAll('[data-ht-mode]');
+    const inkControls = root.querySelectorAll('[data-ht-ink-control]');
+    const jellyHud = root.querySelector('[data-ht-jelly-hud]');
+    const jellyControls = root.querySelector('[data-ht-jelly-controls]');
+    const jellyScore = root.querySelector('[data-ht-jelly-score]');
+    const jellyPower = root.querySelector('[data-ht-jelly-power]');
+    const jelly = createJellySlap(canvas, (count, power) => {
+      jellyScore.textContent = String(count);
+      jellyPower.value = power;
+    });
+    const orbitHud = root.querySelector('[data-ht-orbit-hud]');
+    const orbitControls = root.querySelector('[data-ht-orbit-controls]');
+    const orbitScore = root.querySelector('[data-ht-orbit-score]');
+    const orbit = createOrbitToss(canvas, (count) => { orbitScore.textContent = String(count); });
+    const bloomControls = root.querySelector('[data-ht-bloom-controls]');
+    const bloomPhase = root.querySelector('[data-ht-bloom-phase]');
+    const bloomMessages = {
+      ready: bloomPhase.textContent,
+      close: 'Keep your palms close to plant a seed.',
+      planted: 'Seed planted. Spread your hands to open the flower.',
+      bloomed: 'Bloom complete. Bring your palms together to plant another.',
+      preview: 'Previewing a seed opening into a flower.',
+    };
+    const bloom = createMirrorBloom(canvas, phase => { bloomPhase.textContent = bloomMessages[phase]; });
+    const beatStage = root.querySelector('[data-ht-beat-stage]');
+    const beatControls = root.querySelector('[data-ht-beat-controls]');
+    const beatPlay = root.querySelector('[data-ht-beat-play]');
+    const beatCount = root.querySelector('[data-ht-beat-count]');
+    const beatError = root.querySelector('[data-ht-beat-error]');
+    const beatPads = [...root.querySelectorAll('[data-ht-beat-pad]')];
+    const beat = createBeatGarden(canvas, {
+      pads: beatPads,
+      steps: root.querySelectorAll('.ht-beat-steps span'),
+      onTransport: playing => {
+        beatPlay.textContent = playing ? 'Pause loop' : 'Start loop';
+        beatError.hidden = true;
+        scheduleRender();
+      },
+      onPattern: count => { beatCount.textContent = `${count} ${count === 1 ? 'note' : 'notes'} in loop`; },
+      onError: () => {
+        beatError.textContent = 'Audio could not start. Click Start loop to retry.';
+        beatError.hidden = false;
+      },
+    });
+    const canvasGames = { jelly, orbit, bloom, beat };
+    const gameMessages = {
+      jelly: {
+        live: 'Jelly Slap ready. Keep your palm open and swipe across the target.',
+        idle: 'Tap the jelly to play now, or enable the camera to swipe.',
+      },
+      orbit: {
+        live: 'Orbit Toss ready. Pinch the comet, flick up, and release.',
+        idle: 'Flick the comet with your pointer, or enable the camera to play with your hand.',
+      },
+      bloom: {
+        live: 'Mirror Bloom ready. Keep both hands in view.',
+        idle: 'Enable the camera to plant with both hands, or preview a bloom.',
+      },
+      beat: {
+        live: 'Beat Garden ready. Start the loop and tap the pads with your index fingers.',
+        idle: 'Tap with your webcam or click the pads to play. The loop runs at 100 BPM.',
+      },
+    };
 
     let stream = null;
+    let cameraGeneration = 0;
     let rafId = null;
-    let mode = 'air';
+    const hashModes = { '#jelly-slap': 'jelly', '#orbit-toss': 'orbit', '#mirror-bloom': 'bloom', '#beat-garden': 'beat' };
+    let mode = hashModes[window.location.hash] || 'air';
     let prevFrame = null;
     let inkLayer = null;
     let inkCtx = null;
@@ -179,15 +255,37 @@
     }
 
     function setMode(newMode) {
+      if (mode === 'beat' && newMode !== 'beat') beat.stop();
       mode = newMode;
+      root.dataset.mode = newMode;
       modeButtons.forEach((button) => {
-        button.classList.toggle('is-active', button.getAttribute('data-ht-mode') === newMode);
+        const active = button.getAttribute('data-ht-mode') === newMode;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
       });
+      const isJelly = newMode === 'jelly';
+      const isOrbit = newMode === 'orbit';
+      jellyHud.hidden = !isJelly;
+      jellyControls.hidden = !isJelly;
+      orbitHud.hidden = !isOrbit;
+      orbitControls.hidden = !isOrbit;
+      bloomControls.hidden = newMode !== 'bloom';
+      beatControls.hidden = newMode !== 'beat';
+      beatStage.hidden = beatControls.hidden;
+      clearInkButton.hidden = Boolean(canvasGames[newMode]);
+      clearInkButton.textContent = newMode === 'morph' ? 'Reset model' : 'Clear Ink';
+      inkControls.forEach(control => { control.hidden = newMode !== 'air'; });
+      jelly.clearHands();
+      orbit.clearInput();
+      bloom.clearInput();
+      beat.clearHands();
 
       if (newMode === 'air') {
         setStatus('Pinch Ink active. Bring thumb and index fingertip together to draw.');
       } else if (newMode === 'morph') {
         setStatus('Gesture 3D Morph Lab active. Left hand rotates/zooms, right fingertips morph.');
+      } else {
+        setStatus(gameMessages[newMode][stream ? 'live' : 'idle']);
       }
 
       if (gestureHud) {
@@ -197,6 +295,12 @@
       if (newMode !== 'air') {
         setEraserBadge(false);
         setPinchBadge(false);
+      }
+      if (!stream && !canvasGames[newMode]) {
+        stopLoop();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      } else {
+        scheduleRender();
       }
     }
 
@@ -208,6 +312,7 @@
     }
 
     function stopCamera() {
+      cameraGeneration += 1;
       stopLoop();
       if (stream) {
         stream.getTracks().forEach((track) => track.stop());
@@ -218,10 +323,20 @@
       inkPoint = null;
       pinchStableFrames = 0;
       mpResults = null;
+      mpReady = false;
+      mpBusy = false;
+      const previousHands = mpHands;
+      mpHands = null;
+      if (previousHands) previousHands.close().catch(() => {});
+      jelly.clearHands();
+      orbit.clearInput();
+      bloom.clearInput();
+      beat.clearHands();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       setEraserBadge(false);
       setPinchBadge(false);
       setStatus('Camera stopped.');
+      if (canvasGames[mode]) scheduleRender();
     }
 
     function ensureCanvasSize() {
@@ -285,27 +400,41 @@
       }
     }
 
-    async function setupMediaPipe() {
+    async function setupMediaPipe(generation) {
       try {
         await ensureMediaPipeLoaded();
-        mpHands = new window.Hands({
-          locateFile: (file) => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/' + file,
+        if (generation !== cameraGeneration) return;
+        const hands = new window.Hands({
+          locateFile: (file) => HANDS_ASSETS + file,
         });
-        mpHands.setOptions({
+        hands.setOptions({
           maxNumHands: 2,
           modelComplexity: 1,
           minDetectionConfidence: 0.6,
           minTrackingConfidence: 0.6,
         });
-        mpHands.onResults((results) => {
+        hands.onResults((results) => {
+          if (generation !== cameraGeneration || !stream) return;
           mpResults = results;
           mpBusy = false;
+          canvasGames[mode]?.observe(results, video, performance.now());
         });
+        mpHands = hands;
         mpReady = true;
       } catch (error) {
+        if (generation !== cameraGeneration) return;
         mpReady = false;
-        setStatus('MediaPipe failed to load. Check internet connection and refresh.');
+        setStatus('MediaPipe failed to load. Check your connection, then click Enable Camera to retry.');
       }
+    }
+
+    function requestHandFrame() {
+      if (mpBusy || !mpReady || !mpHands || video.readyState < 2) return;
+      const hands = mpHands;
+      mpBusy = true;
+      hands.send({ image: video }).catch(() => {
+        if (mpHands === hands) mpBusy = false;
+      });
     }
 
     function drawMirrorPulse() {
@@ -402,13 +531,6 @@
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, w, h);
       ctx.restore();
-
-      if (!mpBusy && mpReady && mpHands && video.readyState >= 2) {
-        mpBusy = true;
-        mpHands.send({ image: video }).catch(() => {
-          mpBusy = false;
-        });
-      }
 
       const handList = mpResults && mpResults.multiHandLandmarks;
       if (handList && handList.length > 0) {
@@ -722,13 +844,6 @@
       ctx.lineWidth = 1.5;
       ctx.strokeRect(overlayX, overlayY, overlayW, overlayH);
 
-      if (!mpBusy && mpReady && mpHands && video.readyState >= 2) {
-        mpBusy = true;
-        mpHands.send({ image: video }).catch(() => {
-          mpBusy = false;
-        });
-      }
-
       let leftSeen = false;
       let rightSeen = false;
 
@@ -820,39 +935,59 @@
       }
     }
 
-    function render() {
-      if (!stream) {
-        return;
-      }
+    function scheduleRender() {
+      if (rafId === null) rafId = requestAnimationFrame(render);
+    }
 
-      if (mode === 'air') {
+    function render(now) {
+      rafId = null;
+      const game = canvasGames[mode];
+      if (game) {
+        const animated = game.draw(stream ? video : null, now);
+        if (!stream && !animated) return;
+      } else if (!stream) {
+        return;
+      } else if (mode === 'air') {
         drawPinchInk();
       } else {
         drawMorphMode();
       }
 
-      rafId = requestAnimationFrame(render);
+      if (stream) requestHandFrame();
+      scheduleRender();
     }
 
     async function requestCamera() {
+      stopCamera();
+      const generation = cameraGeneration;
       try {
-        stopCamera();
         setStatus('Requesting camera permission...');
-        stream = await navigator.mediaDevices.getUserMedia({
+        const acquired = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
+        if (generation !== cameraGeneration) {
+          acquired.getTracks().forEach(track => track.stop());
+          return;
+        }
+        stream = acquired;
         video.srcObject = stream;
         await video.play();
+        if (generation !== cameraGeneration) return;
         setStatus('Camera active. Initializing hand tracking...');
-        await setupMediaPipe();
+        await setupMediaPipe(generation);
+        if (generation !== cameraGeneration) return;
         if (mpReady && mode === 'air') {
           setStatus('Pinch Ink ready. Show thumb/index and pinch to draw.');
         } else if (mpReady && mode === 'morph') {
           setStatus('Morph Lab ready. Left hand rotates/zooms, right hand morphs.');
+        } else if (mpReady && gameMessages[mode]) {
+          setStatus(gameMessages[mode].live);
         }
-        render();
+        scheduleRender();
       } catch (error) {
+        if (generation !== cameraGeneration) return;
+        stopCamera();
         setStatus('Camera unavailable or permission denied. Check browser and OS camera permissions.');
       }
     }
@@ -865,6 +1000,65 @@
 
     requestButton.addEventListener('click', requestCamera);
     stopButton.addEventListener('click', stopCamera);
+    root.querySelector('[data-ht-jelly-tap]').addEventListener('click', () => {
+      jelly.tap(performance.now());
+      scheduleRender();
+    });
+    root.querySelector('[data-ht-jelly-reset]').addEventListener('click', () => {
+      jelly.reset();
+      scheduleRender();
+    });
+    root.querySelector('[data-ht-orbit-reset]').addEventListener('click', () => {
+      orbit.reset();
+      scheduleRender();
+    });
+    root.querySelector('[data-ht-bloom-preview]').addEventListener('click', () => {
+      bloom.preview(performance.now());
+      scheduleRender();
+    });
+    root.querySelector('[data-ht-bloom-reset]').addEventListener('click', () => {
+      bloom.reset();
+      scheduleRender();
+    });
+    beatPlay.addEventListener('click', () => {
+      if (beat.isPlaying()) beat.stop();
+      else void beat.start();
+    });
+    root.querySelector('[data-ht-beat-reset]').addEventListener('click', () => {
+      beat.reset();
+      scheduleRender();
+    });
+    beatPads.forEach((pad, index) => {
+      pad.addEventListener('click', async () => {
+        if (!beat.isPlaying()) await beat.start();
+        if (mode === 'beat') beat.hit(index, performance.now());
+      });
+    });
+    canvas.addEventListener('pointerdown', event => {
+      if (mode !== 'orbit' || !event.isPrimary || event.button !== 0) return;
+      if (!orbit.grabPointer(event, performance.now())) return;
+      canvas.setPointerCapture(event.pointerId);
+      scheduleRender();
+    });
+    canvas.addEventListener('pointermove', event => {
+      if (mode !== 'orbit' || !canvas.hasPointerCapture(event.pointerId)) return;
+      orbit.movePointer(event, performance.now());
+    });
+    canvas.addEventListener('pointerup', event => {
+      if (mode !== 'orbit' || !canvas.hasPointerCapture(event.pointerId)) return;
+      orbit.releasePointer(performance.now());
+      scheduleRender();
+    });
+    canvas.addEventListener('lostpointercapture', () => orbit.cancelPointer());
+    canvas.addEventListener('click', event => {
+      if (mode !== 'jelly') return;
+      const rect = canvas.getBoundingClientRect();
+      jelly.tap(performance.now(), {
+        x: (event.clientX - rect.left) / rect.width,
+        y: (event.clientY - rect.top) / rect.height,
+      });
+      scheduleRender();
+    });
     if (clearInkButton) {
       clearInkButton.addEventListener('click', () => {
         if (mode === 'morph') {
@@ -888,7 +1082,13 @@
     setPinchBadge(false);
     setMode(mode);
 
-    window.addEventListener('beforeunload', stopCamera);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) beat.stop();
+    });
+    window.addEventListener('beforeunload', () => {
+      beat.stop();
+      stopCamera();
+    });
   }
 
   function initMissionBoard(root) {
