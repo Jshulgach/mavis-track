@@ -131,10 +131,6 @@ OptiHub configuration with inference on or off. OptiHub 2 (2011) input levels an
 individual electrical edges are unavailable through the legacy SDK; configuration
 samples are not pulse recordings. See [recording and sync](optitrack-recording.md)
 for session formats, timing limits and the native binding upgrade.
-With the sync-control binding extension, **Apply Sync Mode** selects Vicon Nexus
-external timing (expected 50 Hz, rising edge, divider 1) or an internal 50 Hz
-generator. Applying a mode is explicit and blocked during recording; camera
-startup can wait for external pulses without closing the capture session.
 
 Close MAVIS completely before using a separate calibration or vendor camera
 application. After updating an older GUI that already reported zero cameras on

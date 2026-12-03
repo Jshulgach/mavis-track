@@ -1,5 +1,5 @@
 site_name: MAVIS
-site_description: Hand landmark tracking, calibration, and streaming toolkit.
+site_description: Track hands, body, and face, reconstruct landmarks in calibrated 3D, and record or stream motion.
 site_url: https://jshulgach.github.io/mavis-track/
 repo_url: https://github.com/jshulgach/mavis-track
 repo_name: Jshulgach/mavis-track
@@ -8,10 +8,9 @@ site_dir: site
 
 theme:
   name: material
-  logo: source/_static/hand-landmarks.png
-  favicon: source/_static/hand-landmarks.png
+  logo: source/_static/hand-markers-icon.svg
+  favicon: source/_static/hand-markers-icon.svg
   features:
-    - navigation.sections
     - navigation.tabs
     - navigation.top
     - content.code.copy
@@ -45,19 +44,25 @@ extra_css:
 
 nav:
   - Home: index.md
-  - Demos:
-      - Browser demo: demo.md
-      - Demo capture guide: demo-capture.md
-  - Installation: installation.md
-  - Integration: integration.md
-  - Research data: research-data.md
-  - CLI: cli.md
-  - Backends: backends.md
-  - USB webcams: webcams.md
-  - Landmark analysis: landmark-analysis.md
-  - OptiTrack recording: optitrack-recording.md
-  - Vicon synchronization: vicon-sync.md
-  - WiLoR (experimental): wilor.md
-  - Model roadmap: mmpose-comparison.md
-  - Troubleshooting: troubleshooting.md
-  - Releases: releases.md
+  - Playground: demo.md
+  - Docs:
+      - Start here: start.md
+      - Set up:
+          - Installation: installation.md
+          - First demo: demo-capture.md
+      - Track:
+          - Cameras and calibration: backends.md
+          - Windows webcams: webcams.md
+          - 3D viewer and plots: landmark-analysis.md
+      - Record and sync:
+          - OptiTrack recording: optitrack-recording.md
+          - Vicon synchronization: vicon-sync.md
+      - Develop:
+          - Python API and streaming: integration.md
+          - CLI reference: cli.md
+      - Reference:
+          - Troubleshooting: troubleshooting.md
+          - WiLoR (experimental): wilor.md
+          - Research data: research-data.md
+          - Model roadmap: mmpose-comparison.md
+          - Releases: releases.md

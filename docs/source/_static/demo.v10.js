@@ -84,6 +84,7 @@ import { createBeatGarden } from './beat-garden.js';
     const requestButton = root.querySelector('[data-ht-request-camera]');
     const stopButton = root.querySelector('[data-ht-stop-camera]');
     const status = root.querySelector('[data-ht-demo-status]');
+    const hint = root.querySelector('[data-ht-demo-hint]');
     const video = root.querySelector('[data-ht-demo-video]');
     const canvas = root.querySelector('[data-ht-demo-canvas]');
     const clearInkButton = root.querySelector('[data-ht-clear-ink]');
@@ -113,13 +114,15 @@ import { createBeatGarden } from './beat-garden.js';
     const bloomControls = root.querySelector('[data-ht-bloom-controls]');
     const bloomPhase = root.querySelector('[data-ht-bloom-phase]');
     const bloomMessages = {
-      ready: bloomPhase.textContent,
-      close: 'Keep your palms close to plant a seed.',
-      planted: 'Seed planted. Spread your hands to open the flower.',
-      bloomed: 'Bloom complete. Bring your palms together to plant another.',
-      preview: 'Previewing a seed opening into a flower.',
+      close: 'Hold briefly…',
+      planted: 'Seed planted.',
+      bloomed: 'Ready to plant again.',
     };
-    const bloom = createMirrorBloom(canvas, phase => { bloomPhase.textContent = bloomMessages[phase]; });
+    const bloom = createMirrorBloom(canvas, phase => {
+      const message = bloomMessages[phase] || '';
+      bloomPhase.textContent = message;
+      bloomPhase.hidden = !message;
+    });
     const beatStage = root.querySelector('[data-ht-beat-stage]');
     const beatControls = root.querySelector('[data-ht-beat-controls]');
     const beatPlay = root.querySelector('[data-ht-beat-play]');
@@ -141,30 +144,24 @@ import { createBeatGarden } from './beat-garden.js';
       },
     });
     const canvasGames = { jelly, orbit, bloom, beat };
-    const gameMessages = {
-      jelly: {
-        live: 'Jelly Slap ready. Keep your palm open and swipe across the target.',
-        idle: 'Tap the jelly to play now, or enable the camera to swipe.',
-      },
-      orbit: {
-        live: 'Orbit Toss ready. Pinch the comet, flick up, and release.',
-        idle: 'Flick the comet with your pointer, or enable the camera to play with your hand.',
-      },
-      bloom: {
-        live: 'Mirror Bloom ready. Keep both hands in view.',
-        idle: 'Enable the camera to plant with both hands, or preview a bloom.',
-      },
-      beat: {
-        live: 'Beat Garden ready. Start the loop and tap the pads with your index fingers.',
-        idle: 'Tap with your webcam or click the pads to play. The loop runs at 100 BPM.',
-      },
+    const modeHints = {
+      air: 'Pinch to draw. Make a fist to erase.',
+      morph: 'Pinch and drag with your left hand to rotate. Spread left fingers to zoom and right fingers to morph.',
+      jelly: 'Tap the jelly, or enable the camera and swipe with an open palm.',
+      orbit: 'Pinch the comet, flick toward the hoop, and release. You can also drag and flick.',
+      bloom: 'Hold both palms close to plant a seed, then spread them to bloom.',
+      beat: 'Start the loop, then tap a pad with either index finger or click it.',
+    };
+    const cameraHints = {
+      air: 'Enable the camera to draw with a pinch.',
+      morph: 'Enable the camera to shape the model with both hands.',
     };
 
     let stream = null;
     let cameraGeneration = 0;
     let rafId = null;
-    const hashModes = { '#jelly-slap': 'jelly', '#orbit-toss': 'orbit', '#mirror-bloom': 'bloom', '#beat-garden': 'beat' };
-    let mode = hashModes[window.location.hash] || 'air';
+    const linkedMode = [...modeButtons].find(button => `#${button.id}` === window.location.hash);
+    let mode = (linkedMode || root.querySelector('[data-ht-mode][aria-pressed="true"]')).dataset.htMode;
     let prevFrame = null;
     let inkLayer = null;
     let inkCtx = null;
@@ -193,7 +190,6 @@ import { createBeatGarden } from './beat-garden.js';
     let morphFallback = false;
     let morphFallbackRotX = 0;
     let morphFallbackRotY = 0;
-    let statusText = '';
 
     function hexToRgba(hex, alpha) {
       const clean = hex.replace('#', '');
@@ -225,21 +221,12 @@ import { createBeatGarden } from './beat-garden.js';
       }
     }
 
-    function setGestureBadge(badge, label, active) {
-      if (!badge) {
-        return;
-      }
-      const on = !!active;
-      badge.classList.toggle('is-active', on);
-      badge.textContent = label + ': ' + (on ? 'ON' : 'OFF');
-    }
-
     function setEraserBadge(active) {
-      setGestureBadge(eraserBadge, 'Eraser', active);
+      eraserBadge.hidden = !active;
     }
 
     function setPinchBadge(active) {
-      setGestureBadge(pinchBadge, 'Pinch Draw', active);
+      pinchBadge.hidden = !active;
     }
 
     function clamp(v, min, max) {
@@ -247,17 +234,20 @@ import { createBeatGarden } from './beat-garden.js';
     }
 
     function setStatus(text) {
-      if (!status || statusText === text) {
-        return;
-      }
-      statusText = text;
+      status.hidden = !text;
       status.textContent = text;
+    }
+
+    function updateHint() {
+      const fallback = mode === 'morph' && morphFallback ? 'Using the 2D fallback. ' : '';
+      hint.textContent = !stream && cameraHints[mode] ? cameraHints[mode] : fallback + modeHints[mode];
     }
 
     function setMode(newMode) {
       if (mode === 'beat' && newMode !== 'beat') beat.stop();
       mode = newMode;
       root.dataset.mode = newMode;
+      updateHint();
       modeButtons.forEach((button) => {
         const active = button.getAttribute('data-ht-mode') === newMode;
         button.classList.toggle('is-active', active);
@@ -273,20 +263,12 @@ import { createBeatGarden } from './beat-garden.js';
       beatControls.hidden = newMode !== 'beat';
       beatStage.hidden = beatControls.hidden;
       clearInkButton.hidden = Boolean(canvasGames[newMode]);
-      clearInkButton.textContent = newMode === 'morph' ? 'Reset model' : 'Clear Ink';
+      clearInkButton.textContent = newMode === 'morph' ? 'Reset model' : 'Clear ink';
       inkControls.forEach(control => { control.hidden = newMode !== 'air'; });
       jelly.clearHands();
       orbit.clearInput();
       bloom.clearInput();
       beat.clearHands();
-
-      if (newMode === 'air') {
-        setStatus('Pinch Ink active. Bring thumb and index fingertip together to draw.');
-      } else if (newMode === 'morph') {
-        setStatus('Gesture 3D Morph Lab active. Left hand rotates/zooms, right fingertips morph.');
-      } else {
-        setStatus(gameMessages[newMode][stream ? 'live' : 'idle']);
-      }
 
       if (gestureHud) {
         gestureHud.classList.toggle('is-hidden', newMode !== 'air');
@@ -312,6 +294,7 @@ import { createBeatGarden } from './beat-garden.js';
     }
 
     function stopCamera() {
+      const returnFocus = document.activeElement === stopButton;
       cameraGeneration += 1;
       stopLoop();
       if (stream) {
@@ -335,7 +318,12 @@ import { createBeatGarden } from './beat-garden.js';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       setEraserBadge(false);
       setPinchBadge(false);
-      setStatus('Camera stopped.');
+      requestButton.textContent = 'Enable Camera';
+      requestButton.hidden = false;
+      stopButton.hidden = true;
+      setStatus('');
+      updateHint();
+      if (returnFocus) requestButton.focus();
       if (canvasGames[mode]) scheduleRender();
     }
 
@@ -368,7 +356,6 @@ import { createBeatGarden } from './beat-garden.js';
       }
       inkCtx.clearRect(0, 0, inkLayer.width, inkLayer.height);
       inkPoint = null;
-      setStatus('Pinch Ink cleared.');
     }
 
     function drawLandmarkDot(x, y, color) {
@@ -424,7 +411,9 @@ import { createBeatGarden } from './beat-garden.js';
       } catch (error) {
         if (generation !== cameraGeneration) return;
         mpReady = false;
-        setStatus('MediaPipe failed to load. Check your connection, then click Enable Camera to retry.');
+        requestButton.textContent = 'Retry tracking';
+        requestButton.hidden = false;
+        setStatus('Hand tracking could not load. Check your connection and retry.');
       }
     }
 
@@ -613,7 +602,6 @@ import { createBeatGarden } from './beat-garden.js';
           inkPoint = null;
           setEraserBadge(true);
           setPinchBadge(false);
-          setStatus('Fist detected. Eraser active.');
         } else if (pinchStableFrames >= 2) {
           setEraserBadge(false);
           setPinchBadge(true);
@@ -637,19 +625,16 @@ import { createBeatGarden } from './beat-garden.js';
           }
 
           inkPoint = { x: drawX, y: drawY };
-          setStatus('Pinch detected. Drawing active.');
         } else {
           setEraserBadge(false);
           setPinchBadge(false);
           inkPoint = null;
-          setStatus('Show thumb and index fingertip, then pinch to draw.');
         }
       } else {
         pinchStableFrames = 0;
         inkPoint = null;
         setEraserBadge(false);
         setPinchBadge(false);
-        setStatus('Searching for hand... keep thumb/index visible.');
       }
 
       ctx.drawImage(inkLayer, 0, 0);
@@ -746,7 +731,6 @@ import { createBeatGarden } from './beat-garden.js';
       if (morphMesh) {
         morphMesh.rotation.set(0, 0, 0);
       }
-      setStatus('Morph model reset.');
     }
 
     function drawMorphFallback(x, y, width, height) {
@@ -802,11 +786,11 @@ import { createBeatGarden } from './beat-garden.js';
       const overlayX = overlayPadding;
       const overlayY = overlayPadding;
 
-      if (!morphReady && !morphInitPromise) {
+      if (!morphReady && !morphInitPromise && !morphFallback) {
         morphInitPromise = setupMorphScene()
           .catch(() => {
             morphFallback = true;
-            setStatus('3D overlay could not load (network/browser). Fallback Morph renderer is active.');
+            updateHint();
           })
           .finally(() => {
             morphInitPromise = null;
@@ -845,7 +829,6 @@ import { createBeatGarden } from './beat-garden.js';
       ctx.strokeRect(overlayX, overlayY, overlayW, overlayH);
 
       let leftSeen = false;
-      let rightSeen = false;
 
       const multiLandmarks = mpResults && mpResults.multiHandLandmarks;
       const multiHandedness = mpResults && mpResults.multiHandedness;
@@ -893,7 +876,6 @@ import { createBeatGarden } from './beat-garden.js';
             const zoomSignal = (pinchDist + tm) * 0.5;
             morphZoomTarget = clamp(1.45 + zoomSignal * 15.5, 1.35, 5.4);
           } else {
-            rightSeen = true;
             const tipIds = [4, 8, 12, 16, 20];
             let cx = 0;
             let cy = 0;
@@ -924,15 +906,6 @@ import { createBeatGarden } from './beat-garden.js';
         morphLeftAnchor = null;
       }
 
-      if (leftSeen && rightSeen) {
-        setStatus((morphFallback ? 'Fallback Morph: ' : 'Morph mode: ') + 'full camera with top-left 3D overlay. Left hand rotates/zooms, right fingertips morph shape.');
-      } else if (leftSeen) {
-        setStatus('Left hand detected. Pinch-drag rotates the top-left model, thumb/index/middle spacing zooms.');
-      } else if (rightSeen) {
-        setStatus('Right hand detected. Spread fingertips to morph the top-left model shape.');
-      } else {
-        setStatus('Show left hand for rotate/zoom and right fingertips to morph the top-left model.');
-      }
     }
 
     function scheduleRender() {
@@ -958,10 +931,18 @@ import { createBeatGarden } from './beat-garden.js';
     }
 
     async function requestCamera() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatus('Camera access needs a supported browser on HTTPS or localhost.');
+        return;
+      }
+      const moveFocus = document.activeElement === requestButton;
       stopCamera();
       const generation = cameraGeneration;
+      requestButton.hidden = true;
+      stopButton.hidden = false;
+      if (moveFocus) stopButton.focus();
       try {
-        setStatus('Requesting camera permission...');
+        setStatus('Requesting camera access…');
         const acquired = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
@@ -974,21 +955,21 @@ import { createBeatGarden } from './beat-garden.js';
         video.srcObject = stream;
         await video.play();
         if (generation !== cameraGeneration) return;
-        setStatus('Camera active. Initializing hand tracking...');
+        updateHint();
+        setStatus('Loading hand tracking…');
         await setupMediaPipe(generation);
         if (generation !== cameraGeneration) return;
-        if (mpReady && mode === 'air') {
-          setStatus('Pinch Ink ready. Show thumb/index and pinch to draw.');
-        } else if (mpReady && mode === 'morph') {
-          setStatus('Morph Lab ready. Left hand rotates/zooms, right hand morphs.');
-        } else if (mpReady && gameMessages[mode]) {
-          setStatus(gameMessages[mode].live);
-        }
+        if (mpReady) setStatus('');
         scheduleRender();
       } catch (error) {
         if (generation !== cameraGeneration) return;
         stopCamera();
-        setStatus('Camera unavailable or permission denied. Check browser and OS camera permissions.');
+        const cameraErrors = {
+          NotAllowedError: 'Camera access was blocked. Check browser and system permissions.',
+          NotFoundError: 'No camera found. Connect a webcam and try again.',
+          NotReadableError: 'Could not open the camera. Close other camera apps and try again.',
+        };
+        setStatus(cameraErrors[error.name] || 'Could not start the camera. See Camera help below.');
       }
     }
 
@@ -1091,41 +1072,9 @@ import { createBeatGarden } from './beat-garden.js';
     });
   }
 
-  function initMissionBoard(root) {
-    const buttons = root.querySelectorAll('[data-ht-mission]');
-    const status = root.querySelector('[data-ht-mission-status]');
-
-    const labels = {
-      pinch: 'Pinch Select. Try mapping this to your next UI click target.',
-      fist: 'Fist Hold. Use this as a safe state for drag, lock, or clutch actions.',
-      palm: 'Palm Reset. Use this to cancel and return to a neutral interaction state.',
-    };
-
-    function setMission(name) {
-      buttons.forEach((button) => {
-        button.classList.toggle('is-active', button.getAttribute('data-ht-mission') === name);
-      });
-
-      if (status) {
-        status.textContent = 'Active mission: ' + (labels[name] || labels.pinch);
-      }
-    }
-
-    buttons.forEach((button) => {
-      button.addEventListener('click', () => {
-        setMission(button.getAttribute('data-ht-mission'));
-      });
-    });
-
-    setMission('pinch');
-  }
-
   function init() {
     const demos = document.querySelectorAll('[data-ht-camera-demo]');
     demos.forEach((root) => initCameraDemo(root));
-
-    const missionBoards = document.querySelectorAll('[data-ht-mission-board]');
-    missionBoards.forEach((root) => initMissionBoard(root));
   }
 
   if (document.readyState === 'loading') {

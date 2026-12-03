@@ -1,4 +1,8 @@
-/* Research-project landing page. The rest of the site uses Material's theme. */
+/* Project landing page and Docs entry points. */
+.md-typeset .mavis-docs-paths {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+}
+
 .mavis-project {
   --mavis-border: var(--md-default-fg-color--lightest);
   --mavis-surface: var(--md-default-bg-color);
@@ -120,11 +124,99 @@
   margin: 0 0 .45rem;
 }
 
-.mavis-project__section--tinted {
-  background: var(--mavis-tint);
+.mavis-project .mavis-project__diagram {
+  display: block;
+  margin: .65rem 0 0;
+  max-width: none;
+}
+
+.mavis-project__diagram figcaption {
+  font-size: .73rem;
+  font-style: normal;
+  margin: .5rem 0 0;
+  max-width: none;
+  text-align: left;
+}
+
+.mavis-triangulation {
+  --ray-color: var(--md-typeset-a-color);
+  background:
+    radial-gradient(circle, var(--mavis-border) 1px, transparent 1px) 0 0 / .55rem .55rem,
+    var(--mavis-tint);
   border: 1px solid var(--mavis-border);
   border-radius: .45rem;
-  padding: .9rem;
+  min-height: 8.5rem;
+  position: relative;
+}
+
+.mavis-triangulation::before,
+.mavis-triangulation::after {
+  background: var(--ray-color);
+  content: '';
+  inset: 0;
+  opacity: .62;
+  position: absolute;
+}
+
+.mavis-triangulation::before {
+  clip-path: polygon(29% 23.5%, 73% 49.5%, 73% 50.5%, 29% 25.5%);
+}
+
+.mavis-triangulation::after {
+  clip-path: polygon(29% 74.5%, 73% 49.5%, 73% 50.5%, 29% 76.5%);
+}
+
+.mavis-triangulation__camera {
+  align-items: center;
+  background: var(--md-default-bg-color);
+  border: 1px solid color-mix(in srgb, var(--ray-color) 45%, var(--mavis-border));
+  border-radius: .28rem;
+  color: var(--md-default-fg-color);
+  display: flex;
+  font-size: clamp(.57rem, 2.7vw, .75rem);
+  font-weight: 650;
+  gap: .28rem;
+  justify-content: center;
+  left: 5%;
+  min-height: 1.9rem;
+  position: absolute;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  width: 25%;
+  z-index: 1;
+}
+
+.mavis-triangulation__camera::after,
+.mavis-triangulation__point::before {
+  background: var(--ray-color);
+  border-radius: 50%;
+  content: '';
+  display: block;
+  height: .3rem;
+  width: .3rem;
+}
+
+.mavis-triangulation__camera--first { top: 24.5%; }
+.mavis-triangulation__camera--second { top: 75.5%; }
+
+.mavis-triangulation__point {
+  color: var(--md-default-fg-color);
+  font-size: .72rem;
+  font-weight: 650;
+  left: 73%;
+  position: absolute;
+  text-align: center;
+  top: calc(50% - .23rem);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.mavis-triangulation__point::before {
+  box-shadow: 0 0 0 .22rem color-mix(in srgb, var(--ray-color) 27%, transparent);
+  height: .46rem;
+  margin: 0 auto .4rem;
+  width: .46rem;
 }
 
 .mavis-project__grid {
