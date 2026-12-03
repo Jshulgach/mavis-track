@@ -8,17 +8,24 @@ Use 64-bit Python 3.10–3.12. Those versions are covered by the release matrix.
 python -m venv .venv
 ```
 
-Activate on Windows with `.venv\Scripts\activate`; macOS/Linux use
-`source .venv/bin/activate`.
+Activate the environment in your shell.
+
+| Shell | Command |
+| --- | --- |
+| Windows PowerShell | `.\.venv\Scripts\Activate.ps1` |
+| Windows Command Prompt | `.venv\Scripts\activate.bat` |
+| macOS or Linux | `source .venv/bin/activate` |
 
 ```bash
 python -m pip install "mavis-track[gui]"
-mavis-track doctor --backend webcam
 mavis-track demo
 ```
 
+The demo opens a single webcam. [Use a sample video instead](demo-capture.md#sample-video).
+If the demo fails to start, run `mavis-track doctor --backend webcam --gui`.
+
 For source development, clone the repository and use
-`python -m pip install ".[gui]"` from its root instead.
+`python -m pip install -e ".[gui]"` from its root.
 
 ## Choose dependencies
 
@@ -61,11 +68,10 @@ made with the older models.
 
 ## Platform status
 
-The automated release matrix covers Windows x64, Linux x64, macOS Intel, and
-macOS Apple Silicon for Python 3.10–3.12. Configuring this matrix is not evidence
-that it has completed. Current local runtime evidence is recorded in the audit.
-Camera permissions, codecs, repeated device start/stop, and native display checks
-must also be tested on each supported desktop.
+The [CI matrix](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml)
+tests Python 3.10–3.12 on Windows x64, Linux x64, Intel Mac, and Apple Silicon.
+For a new capture rig, verify camera permissions, codecs, and device start/stop
+on your machine.
 
 Grant camera permission to the terminal or Python application on macOS. On
 Linux, camera access requires the correct device permissions. MediaPipe Tasks

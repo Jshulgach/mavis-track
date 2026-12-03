@@ -4,24 +4,18 @@ MAVIS discovers Windows USB camera names and DirectShow device paths automatical
 Camera models do not need custom setup. Driver support still determines which
 controls and video modes are available.
 
-## Set up three cameras
-
-Run these commands from your activated MAVIS environment:
+## Choose cameras { #set-up-three-cameras }
 
 ```powershell
 mavis-track cameras --backend webcam
 ```
 
-The setup window previews every opened source. Check the camera names and images,
-uncheck any camera you do not want (including the laptop camera). Toggles update
-the running camera group automatically. Toggling a camera starts/stops only
-that source; the other capture threads keep running. Every known source keeps
-a fixed dashboard tile: stopped cameras show a placeholder, and re-enabled
-cameras return to the same tile. Unchecked cameras stay in the list so you can
-turn them back on. **Stop cameras** releases all streams together and
-keeps your selection; **Start selected cameras** opens the checked sources again.
-While stopped, toggles change the selection without opening cameras. Turning
-every source off stops all streams; select a source again or use Start to resume.
+- Check names and previews, then uncheck any camera you want to exclude. During
+  capture, each toggle affects only its own source. Stopped sources keep their
+  dashboard tile and can be selected again.
+- **Stop cameras** releases all streams and keeps the selection. Set the cameras
+  you want, then click **Start selected cameras**. If you turn every camera off,
+  select a camera or use **Start selected cameras** to resume.
 
 **Retry with MJPEG / up to 15 FPS** is on by default. If a selected camera
 fails to start, Setup requests MJPEG and a lower frame rate for the selected
@@ -67,9 +61,8 @@ Where identities cannot be verified, check camera order from the previews.
 Open the dashboard with `mavis-track gui --backend webcam`. Use **Choose
 cameras…** to select one or more sources, then **Start selected cameras**.
 In **Recording**, enter a trial name and select a video output folder.
-**Recording / sync setup…** offers playback FPS, MJPG or lossless FFV1,
-and optional Nexus network start/stop. Set playback FPS close to the
-webcam's measured rate. It controls the AVI playback speed.
+In **Recording / sync setup…**, choose MJPG or lossless FFV1 and set playback
+FPS close to the webcam's measured rate.
 
 Use **Start Recording** and **Stop Recording** to save a raw AVI for each
 selected camera, with the source ID and frame timing in `frames.jsonl`.
@@ -81,7 +74,7 @@ For a separate trial controller, check **Enable local UDP control** in
 **Recording / sync setup…** and click **Apply UDP settings**.
 Use the same port in the controller (default `5015`).
 See the [localhost camera recording protocol](optitrack-recording.md#local-camera-recording-control).
-Leave Nexus network requests off for camera-only control.
+For combined trials, see [Nexus network start and stop](vicon-sync.md#start-and-stop-a-named-trial).
 Webcam frame timestamps use the host clock when a frame is received.
 OptiHub presets, exposure pulse output and hardware frame timestamps
 are unavailable through the webcam backend.

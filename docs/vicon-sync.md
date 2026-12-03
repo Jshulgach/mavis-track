@@ -1,38 +1,56 @@
-# Vicon mocap and OptiHub video trials
+# Vicon synchronization
 
-The live window intentionally keeps only trial name, output folder, camera and
-inference controls, recording, and a short health indicator. Open **Recording /
-sync setup…** for infrequently changed settings. Detailed diagnostics belong in
-trial files; alignment reports and synchronized review run after capture.
+Use this guide to record MAVIS video alongside a Vicon Nexus trial and align it
+to a C3D export. Network start/stop coordinates trial boundaries. Use measured
+hardware pulses or shared events to establish frame alignment.
 
 ## Configure the hardware once
 
-1. MAVIS camera startup defaults to **Internal ? 50 Hz (free run)** and
-   active-high exposure timing on **OptiHub External Sync Out**. The selected
-   preset is applied at each camera start; subsequent changes use **Apply Sync
-   Mode** with recording stopped. Check setup for any application error.
-2. For this outward-sync setup, connect **OptiHub External Sync Out** to a
-   suitable Lock Lab analog input if recording exposure evidence in Nexus.
-   Check voltage range and pulse widths with a scope. This output marks camera
-   exposures; Nexus recording boundaries use the separate network requests.
-3. If Vicon should instead drive camera exposures, select and apply **Vicon
-   Nexus ? external 50 Hz**. Connect a verified 50 Hz Lock Lab GPO signal to
-   **OptiHub External Sync In**. `DV_Normal.gpo` starts on `MXDVStart`, distinct
-   from the `StartCapture` event used by `Duration.gpo`; verify that pulses are
-   actually present before recording.
+For hardware sync, use a [sync-capable OptiTrack binding](optitrack-recording.md#install-or-build-the-extended-native-binding).
+Check the connected hub and electrical timing on your rig.
 
-Flex13 exposure defaults to SDK value **50 microseconds (0.05 milliseconds)**,
-not 50 ms. A 50 Hz frame interval is 20 ms.
+### Record OptiTrack exposure pulses in Nexus
 
-The SDK readback checks configuration, not electrical lock. Install the current prebuilt sync-capable binding or rebuild the native extension
-for the new controls; import tests and simulated SDK tests do not
-validate connected hardware. See [binding build instructions](optitrack-recording.md#install-or-build-the-extended-native-binding).
+MAVIS defaults to **Internal — 50 Hz (free run)**. It configures **OptiHub External
+Sync Out** for active-high exposure timing. To record exposure evidence in Nexus,
+feed that output to a compatible Lock Lab analog input. Verify voltage and pulse
+width on a scope. For shared visual and electrical events, use
+[TTL and LED markers](optitrack-recording.md#record-ttl-and-led-sync-markers).
+Flex13 defaults to an exposure of **50 µs (0.05 ms)**. The frame interval at
+50 Hz is 20 ms.
+
+### Vicon Nexus at 50 Hz
+
+1. Connect the chosen Lock Lab GPO output to the OptiHub's **External Sync In**
+   using compatible signal levels. Set the Nexus system rate to 50 Hz and assign
+   `DV_Normal.gpo` to that output. It sends one cycle per Vicon frame after
+   `MXDVStart`. `Duration.gpo` instead uses `StartCapture`.
+2. Start cameras in MAVIS and open **Recording / sync setup…**. Select
+   **Vicon Nexus — external 50 Hz**, then click **Apply Sync Mode**. The preset
+   sets external input, rising-edge trigger, divider 1, zero offset, and 50 FPS
+   playback. It retains the configured OptiSync/WiredSync topology. MAVIS
+   applies the selected preset at camera startup. To change a running session's
+   preset, stop recording before clicking **Apply Sync Mode**.
+3. Confirm incoming pulses and fresh camera frames before recording. If no
+   pulses are available, select **Internal — 50 Hz (free run)** and apply it to
+   resume the preview. The native binding attempts to restore the last settings
+   if applying or reading back the new configuration fails.
+
+`expected_frequency_hz` is the preset value. Verify pulse rate and exposure
+alignment independently, even if the SDK settings read back correctly. Use
+**Start Recording** and **Stop Recording** to save the trial.
+
+Headless OptiTrack capture accepts `--sync-preset vicon_external_50hz` with the
+compatible binding. Use the dashboard for the combined network start/stop below.
 
 Official references: [Nexus output configuration](https://help.vicon.com/space/Nexus220/897715600/Vicon%2BConnectivity%2Bnodes),
 [Vicon GPO events](https://vicon-help.atlassian.net/wiki/spaces/Connect/pages/1611203),
 [OptiHub synchronization](https://docs.optitrack.com/virtual-reality/synchronization-hardware/external-device-sync-guide-optihub2).
 
 ## Start and stop a named trial
+
+The OptiTrack and webcam dashboards can send optional Nexus network requests
+from **Recording / sync setup…**. Webcam timestamps use host receipt time.
 
 ### Optional separate controller on the Nexus PC
 
@@ -63,8 +81,10 @@ python -m mavis_track._capture_controller
 
 Enter the trial name and use **Start both recordings** / **Stop both recordings**.
 After reinstalling the package, `mavis-capture-controller` is also available.
-The listener accepts only local traffic and is disabled unless the environment
-variable is set. The controller defaults to port 5015 (`--port` changes it).
+The listener accepts only local traffic and is disabled unless enabled in setup
+or set by the environment variable. The controller defaults to port 5015
+(`--port` changes it). Use [camera-only control](optitrack-recording.md#local-camera-recording-control)
+with `"mode": "camera"` when coordinating video separately.
 Only run one controller. Commands are not automatically retried; if a reply is
 lost, inspect MAVIS and Nexus before issuing another command. Closing the
 controller leaves recording running. Camera readiness and recording-file health

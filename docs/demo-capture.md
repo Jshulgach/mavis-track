@@ -1,47 +1,67 @@
 # Reproduce the MAVIS demo
 
-Use the included hand video to try the current app without a webcam or calibration.
-Run commands from the repository root, with the virtual environment activated and
-`python -m pip install -e ".[gui]"` completed. See the README for supported Python versions.
-
 ## Studio
 
+`mavis-track demo` opens one webcam in Studio. Use the
+[installation guide](installation.md) to set up the desktop demo.
+
+### Sample video
+
+[Download the sample hand video](source/_static/HandDynamic.mp4){ download="HandDynamic.mp4" } and run this
+command from the download folder. From a source checkout, use
+`docs/source/_static/HandDynamic.mp4` as the input path.
+
 ```sh
-python -m mavis_track demo --source docs/source/_static/HandDynamic.mp4 --mode hands
+mavis-track demo --source HandDynamic.mp4 --mode hands
 ```
 
-Keep **MediaPipe** and **Hands** selected. The preview should show the hand video,
-landmark overlay, detection count, and processing status. The input is prerecorded;
-the overlay is computed by the running app. The file ends rather than looping.
-Use **Start camera** to restart the selected file if needed.
+Select **MediaPipe** and **Hands**. Studio computes the overlay as it plays the
+video. Click **Start camera** to play it again. For live multi-camera tracking,
+run `mavis-track gui --backend webcam` and follow the [camera guide](backends.md).
 
 ## Numeric recording and export
 
-Use a session name that does not already exist:
+Run these commands in the folder containing `HandDynamic.mp4` and choose an
+unused session name.
 
 ```sh
-python -m mavis_track record --source docs/source/_static/HandDynamic.mp4 --frames 180 --save-video --session-name video-demo
-python -m mavis_track export recordings/video-demo
-python -m mavis_track replay recordings/video-demo
+mavis-track record --source HandDynamic.mp4 --frames 180 --save-video --session-name video-demo
+mavis-track export recordings/video-demo
+mavis-track replay recordings/video-demo
 ```
 
-Expected recording files: `session.json`, `landmarks.npz`, and `annotated.mp4`.
-Expected exports under `exports/`: `landmarks.csv`, `angles.csv`, `hands.csv`,
-and `export_manifest.json`. Replay opens the recorded landmark visualization.
-The Studio preview and the CLI recording/export are separate workflows.
-
-The record/export sequence was exercised on Windows with Python 3.11,
-MediaPipe 0.10.14, and OpenCV 4.13.0 at application commit
-`6dbce3f1bced910e02ac55a0fb83b3aecbc066fe` on November 17, 2026.
-The resulting session contained 180 frames, video timestamps, and image-normalized
-coordinates. This checks the workflow, not tracking accuracy or cross-platform performance.
+The session contains `session.json`, `landmarks.npz`, and `annotated.mp4`.
+Open `exports/` for the CSVs and export manifest.
 
 ## Published tracking clip
 
-[This annotated clip](media/mavis-hand-pose.mp4) is the output of the checked 180-frame CLI session
-above, captured November 17, 2026. It shows computed MediaPipe landmarks on
-`HandDynamic.mp4`, not the Studio window. The MP4 preserves the original output;
-the looping GIF uses 15 fps and an 800-pixel width without changing playback speed.
+[Watch the annotated CLI output](media/mavis-hand-pose.mp4) from `HandDynamic.mp4`.
+
+??? note "Capture details"
+
+    The Windows run on November 17, 2026 used Python 3.11, MediaPipe 0.10.14,
+    and OpenCV 4.13.0 at commit `6dbce3f1bced910e02ac55a0fb83b3aecbc066fe`.
+    The session contains 180 frames, video timestamps, and image-normalized
+    coordinates. It verifies record/export behavior on that setup. The looping
+    preview is 800 pixels wide at 15 fps and preserves playback speed.
+
+<div class="grid cards" markdown="1">
+
+-   [OptiTrack tracking](backends.md#optitrack)
+
+    ![Multiple OptiTrack feeds with hand landmarks and a 3D reconstruction](source/_static/optitrack_gif_3_2_25.gif){ loading=lazy }
+
+-   [Robot integration](integration.md#udp-and-lsl)
+
+    ![Robot arm responding to tracked hand motion](source/_static/robot-grasping-gui-trim.gif){ loading=lazy }
+
+</div>
+
+## Browser camera
+
+Open the [Playground](demo.md) over HTTPS or localhost and allow camera access.
+If the feed stays blank, check browser and system permissions and close other
+apps using the camera. Use even light and keep your hands in frame.
 
 ## Recording a public demo
 

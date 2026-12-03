@@ -8,7 +8,7 @@ Launch `mavis-track gui --backend optitrack`. The controls are independent:
    already executing native inference call may finish, but its result is discarded
    after the toggle. Disabling inference clears overlays and temporal tracking;
    recording continues. Loaded models remain resident for reuse.
-2. Enter a **Trial** name matching Nexus and choose the video output folder.
+2. Enter a **Trial** name and choose the video output folder.
    **Start Recording** creates a unique timestamped session directory. The
    chosen parent folder stays selected for subsequent trials in the window.
    Each camera records independently at its original
@@ -26,18 +26,15 @@ drawing, display color conversion and Qt image updates. It does not disable
 inference or the separately controlled 3D view, and capture still rasterizes
 frames for recording. The initial preview setting is saved in session metadata;
 changes during recording are logged as `camera_preview_changed` events.
-Playback FPS, codec, sync presets and optional Nexus network control are inside
-**Recording / sync setup…**. The live window shows a compact recording health
-indicator; detailed counters/errors are in its tooltip and saved logs. Review
-tools open separately. See [Vicon trial workflow](vicon-sync.md).
+Set playback FPS, codec, and timing in **Recording / sync setup…**. Check the
+recording health indicator, its tooltip, and the saved logs for errors.
 
 ### Local camera recording control
 
 In the OptiTrack or [webcam dashboard](webcams.md#record-a-trial), open
 **Recording / sync setup…**, check **Enable local UDP control**, enter the
-port (default `5015`), and click **Apply UDP settings**. Start cameras, choose
-the video output folder, and leave **Send Nexus start/stop over network**
-unchecked for camera-only remote recording. The listener binds to
+port (default `5015`), and click **Apply UDP settings**. Start cameras and choose
+the video output folder. The listener binds to
 `127.0.0.1` for the current dashboard session. For scripted launches,
 `MAVIS_CAPTURE_CONTROL_PORT` can still preconfigure it. A local application can
 send a JSON datagram such as:
@@ -53,8 +50,8 @@ name for each recording. Repeating Start for the most recent trial returns
 its state. Stop applies only to the matching remotely started recording.
 During finalization, poll Status until `finishing` is false, then inspect the
 recording manifest. A Start reply confirms the recorder was created. Frame
-counts and timing come from the saved files. Requests with no mode use the
-existing Nexus control.
+counts and timing come from the saved files. Include `"mode": "camera"` for
+camera-only control.
 
 ### Headless capture
 
@@ -69,8 +66,8 @@ mavis-track capture --backend optitrack --output-root .\trials --sync-preset int
 Webcams use the saved camera profile by default. Use **Choose cameras** in the
 dashboard once to save identities, exposure and capture modes, or pass
 `--webcam-profile` to use a specific saved profile. OptiTrack requires a
-compatible native binding and USB drivers. `--sync-preset` can apply
-`internal_50hz` or `vicon_external_50hz` with a compatible binding.
+compatible native binding and USB drivers. For an external clock, see
+[external 50 Hz capture](vicon-sync.md#vicon-nexus-at-50-hz).
 Set `--playback-fps` to match the capture rate and `--codec FFV1` if you
 need lossless decoded frames. `--calibration PATH` validates and snapshots
 matching rig geometry alongside the videos. The capture command saves raw
@@ -80,8 +77,6 @@ reconstruction, use the dashboard.
 By default, headless capture and the CLI client use port 5015. Use `--port`
 on both commands for a different port. Only clients on the same computer
 can connect. Ctrl+C finalizes an active recording and releases the cameras.
-The capture process does not send Nexus commands. Use the dashboard for
-the existing combined Nexus/MAVIS trigger.
 
 ```powershell
 mavis-track control status
@@ -122,7 +117,7 @@ needed for frame-level alignment.
 | `manifest.json` | Session settings, camera settings/identity when available, counters, completion and errors |
 | `diagnostics.json` | SDK gaps/resets, delivery timing and queue-drop counters |
 | `events.jsonl` | Recording lifecycle events |
-| `control_events.jsonl` | Nexus network requests/results when enabled, independently of frame queue overload |
+| `control_events.jsonl` | Optional [external recording requests](vicon-sync.md#start-and-stop-a-named-trial) and send results |
 | `calibration.npz` | Snapshot of the configured calibration if available, identified by SHA-256 |
 
 The manifest's `video_files` mapping is authoritative. Trial names are made safe
@@ -203,9 +198,9 @@ The hardware's synchronization role is described in the official
 ### Record TTL and LED sync markers
 
 1. Connect a voltage-compatible USB serial bridge to the MAVIS computer. Feed
-   the microcontroller's marker pulse to one bridge input and to a suitable
-   Lock Lab analog input. Flash the LED from the same marker event and put it
-   in view of the MAVIS cameras.
+   the microcontroller's marker pulse to one bridge input and a suitable analog
+   input on the reference acquisition system. Flash the LED from the same marker
+   event and put it in view of the MAVIS cameras.
 2. Connect the OptiHub **External Sync Out** to a second bridge input. In
    **Exposure Time** mode it reports camera timing. In **Pass-Through** mode it
    mirrors the OptiHub input instead. MAVIS enables **Exposure Time** when
@@ -217,9 +212,9 @@ The hardware's synchronization role is described in the official
    TTL count in the setup dialog while firing a test pulse. Fire markers after
    both systems are recording and leave enough time for the serial data to
    arrive before stopping.
-4. Match the first lit video frame to the corresponding TTL marker. Match
-   the same marker in Nexus using the Lock Lab analog trace. Record markers
-   near the beginning and end to check drift.
+4. Match the first lit video frame to the corresponding TTL marker and the
+   same event in the reference analog trace. Record markers near the beginning
+   and end to check drift.
 
 Bridge firmware must capture edges using a hardware timer or GPIO interrupt,
 then send newline-terminated ASCII at **115200 baud, 8N1**. For example,
@@ -238,34 +233,10 @@ The manifest's `ttl` entry reports counts, sequence gaps and input errors.
 Inspect that entry before using the sync timeline. Video can still be saved
 after a bridge disconnect.
 
-## Vicon Nexus at 50 Hz
+## External synchronization { #vicon-nexus-at-50-hz }
 
-Connect the Lock Lab's selected GPO/Sync Out to the OptiHub's **External Sync In**.
-In Nexus, confirm the actual system rate is 50 Hz and assign `DV_Normal.gpo` to
-the output socket you wired. This program sends one high/low cycle per Vicon
-frame after its `MXDVStart` event; confirm pulses are active before expecting
-camera frames. See the official [Nexus output settings](https://help.vicon.com/space/Nexus220/897715600/Vicon%2BConnectivity%2Bnodes)
-and [GPO definitions](https://vicon-help.atlassian.net/wiki/spaces/Connect/pages/1611203).
-
-Start cameras in MAVIS, open **Recording / sync setup…**, select **Vicon Nexus — external 50 Hz**, then click
-**Apply Sync Mode**. The binding applies custom synchronization with external
-input, rising-edge trigger, divider 1, and global offset 0 microseconds. It
-preserves the current OptiSync/WiredSync topology and output configuration.
-The preset expects Vicon to supply 50 Hz; it neither programs Vicon nor measures
-the incoming pulse rate. It also sets the recording playback FPS to 50.
-
-To recover without incoming pulses, select **Internal — 50 Hz (free run)** and
-Apply. This sets the internal generator to 50 Hz. External mode can start camera
-workers without fresh frames, leaving the GUI available while waiting for Vicon
-or for switching back to internal mode. Camera failures still report errors.
-Changing the combo box alone does nothing, and starting cameras does not apply
-a preset automatically. Settings readback verifies SDK configuration, not
-electrical lock or exposure alignment. The native setter attempts to restore
-the previous settings if application/readback fails.
-
-`expected_frequency_hz` in sync samples is the preset expectation, not a measured
-frequency. Recordings still require an independent exposure-alignment check and
-the GUI's own Start/Stop Recording actions.
+Use the [Vicon synchronization guide](vicon-sync.md) to configure an external
+clock, coordinate trial start/stop, or review video alongside a C3D file.
 
 ## Install or build the extended native binding
 
@@ -309,8 +280,7 @@ Earlier prebuilt API v2 archives do not necessarily include these extensions.
 SDK initialization, connected-hub operation and electrical timing still require
 an on-hardware check after building.
 The current source also exposes `configure_exposure_output()` for the setup
-dialog's exposure timing output action. This does not generate Nexus remote
-start/stop contact closures.
+dialog's exposure timing output action.
 
 ## Recording performance diagnostics
 
@@ -338,9 +308,9 @@ Run from the repository using the environment that launches the GUI:
 .\.venv-wilor\Scripts\python.exe scripts/benchmark_camera_recording.py --trial temp_data/Trial001_20261110T184357_333967Z_c26b35ec
 ```
 
-This uses decoded samples from each source camera; no cameras or Nexus control
-are opened. It compares one/four (or all available) concurrent workers, default
-versus single-threaded OpenCV, conversion, MJPG encoding, and shared metadata
+This uses decoded samples from each recorded camera. It compares one, four, or
+all available concurrent workers, default versus single-threaded OpenCV,
+conversion, MJPG encoding, and shared metadata
 with per-frame flushing versus buffering. Paced runs exercise the actual recorder
 at 50 and 120 FPS per camera, followed by a 30-second 120 FPS run. Results include
 producer lateness, drops, queue timing, finalization time, and environment details.

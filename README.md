@@ -7,7 +7,7 @@ tracking and calibrated 3D reconstruction, or pass your own frames to the Python
 [![CI](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml/badge.svg)](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/mavis-track)](https://pypi.org/project/mavis-track/)
 
-[Project page](https://jshulgach.github.io/mavis-track/) · [Quick start](#quick-start) ·
+[Project page](https://jshulgach.github.io/mavis-track/) · [Playground](https://jshulgach.github.io/mavis-track/demo/) · [Quick start](#quick-start) ·
 [Python API](#python-api) · [Documentation](#documentation)
 
 [![Play the stereo hand-tracking demo with an animated Unity hand above two annotated webcam feeds](https://raw.githubusercontent.com/Jshulgach/mavis-track/main/docs/source/_static/stereo-unity-two-feeds-poster.jpg)](https://jshulgach.github.io/mavis-track/source/_static/stereo-unity-two-feeds.mp4)
@@ -27,8 +27,8 @@ mavis-track demo
 ```
 
 The demo uses one webcam and requires no calibration. To use a video instead,
-run `mavis-track demo --source clip.mp4`. A source checkout includes a
-[sample video and walkthrough](https://github.com/Jshulgach/mavis-track/blob/main/docs/demo-capture.md).
+run `mavis-track demo --source clip.mp4`. The
+[demo guide](https://jshulgach.github.io/mavis-track/demo-capture/) includes a downloadable sample.
 
 Use `mavis-track gui` for the multi-camera webcam dashboard. Add
 `--backend optitrack` for an [OptiTrack setup on Windows](https://github.com/Jshulgach/mavis-track/blob/main/docs/installation.md#optitrack-on-a-new-windows-computer).
@@ -83,7 +83,7 @@ mavis-track control stop --trial-name Reach_01
 | Try tracking in your browser | [Browser demo](https://jshulgach.github.io/mavis-track/demo/) |
 | Set up cameras and calibrate a rig | [Camera backends](https://github.com/Jshulgach/mavis-track/blob/main/docs/backends.md) · [USB webcams](https://github.com/Jshulgach/mavis-track/blob/main/docs/webcams.md) |
 | Inspect 3D landmarks and live motion plots | [Landmark analysis and coordinate units](https://github.com/Jshulgach/mavis-track/blob/main/docs/landmark-analysis.md) |
-| Stream landmarks or coordinate recordings | [UDP and LSL](https://github.com/Jshulgach/mavis-track/blob/main/docs/integration.md) · [Local recording control](https://github.com/Jshulgach/mavis-track/blob/main/docs/optitrack-recording.md#local-camera-recording-control) · [Vicon synchronization](https://github.com/Jshulgach/mavis-track/blob/main/docs/vicon-sync.md) |
+| Stream landmarks or coordinate recordings | [UDP and LSL](https://github.com/Jshulgach/mavis-track/blob/main/docs/integration.md) · [Local recording control](https://github.com/Jshulgach/mavis-track/blob/main/docs/optitrack-recording.md#local-camera-recording-control) |
 | Try the experimental WiLoR hand model | [WiLoR setup](https://github.com/Jshulgach/mavis-track/blob/main/docs/wilor.md) |
 | Work with research recordings and examples | [Research data](https://github.com/Jshulgach/mavis-track/blob/main/docs/research-data.md) |
 | Diagnose setup or camera issues | [Troubleshooting](https://github.com/Jshulgach/mavis-track/blob/main/docs/troubleshooting.md) |
