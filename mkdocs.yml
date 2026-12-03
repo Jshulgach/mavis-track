@@ -50,16 +50,15 @@ nav:
       - Set up:
           - Installation: installation.md
           - First demo: demo-capture.md
-      - Track:
+      - Track and record:
           - Cameras and calibration: backends.md
           - Windows webcams: webcams.md
           - 3D viewer and plots: landmark-analysis.md
-      - Record and sync:
-          - OptiTrack recording: optitrack-recording.md
-          - Vicon synchronization: vicon-sync.md
+          - Recording: optitrack-recording.md
+          - Vicon sync: vicon-sync.md
       - Develop:
-          - Python API and streaming: integration.md
-          - CLI reference: cli.md
+          - Python API: integration.md
+          - CLI: cli.md
       - Reference:
           - Troubleshooting: troubleshooting.md
           - WiLoR (experimental): wilor.md

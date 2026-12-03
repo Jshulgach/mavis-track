@@ -39,11 +39,6 @@
   max-width: 50ch;
 }
 
-.mavis-project .mavis-project__author {
-  font-size: .75rem;
-  margin: .75rem 0 0;
-}
-
 .mavis-project__actions p {
   display: flex;
   flex-wrap: wrap;
