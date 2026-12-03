@@ -1,17 +1,17 @@
 # Changelog
 
-## Unreleased
+## mavis-track 0.3.1
 
-- Add an interactive calibrated 3D workspace and USB serial TTL edge logging
-  for OptiTrack trials.
+- Restore fresh installs on Intel Macs with MediaPipe Solutions 0.10.15.
 - Use MediaPipe Tasks on Windows, Linux, and Apple Silicon, with verified model
-  downloads and a `mavis-track models` prefetch command. Keep the Solutions
-  backend on Intel Macs.
-- Update the project site and README with the stereo reconstruction demo and
-  add Jelly Slap, Orbit Toss, Mirror Bloom, and Beat Garden to the browser
-  playground.
-- Add a software citation and verify release tags match the package version
-  before upload.
+  downloads and a `mavis-track models` prefetch command.
+- Add USB serial TTL edge logging for OptiTrack trials and retain the interactive
+  calibrated 3D workspace shipped in the 0.3.0 PyPI wheel.
+- Update the project page and README with the stereo reconstruction demo,
+  a task-based Docs sidebar, and the browser Playground's Jelly Slap, Orbit Toss,
+  Mirror Bloom, and Beat Garden demos.
+- Include the software citation and verify that release tags match the package
+  version before upload.
 
 ## mavis-track 0.3.0
 
