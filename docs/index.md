@@ -14,8 +14,6 @@ hide:
 
 <p class="mavis-project__summary">Track hands, body, and face with webcams or OptiTrack. Reconstruct movement in calibrated 3D, plot landmarks live, and record trials.</p>
 
-<p class="mavis-project__author">Jonathan Shulgach and Lokesh Sriram</p>
-
 <div class="mavis-project__actions" markdown="1">
 
 [Try the Playground](demo.md){ .mavis-project__action .mavis-project__action--primary }
