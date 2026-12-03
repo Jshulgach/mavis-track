@@ -67,10 +67,15 @@ that it has completed. Current local runtime evidence is recorded in the audit.
 Camera permissions, codecs, repeated device start/stop, and native display checks
 must also be tested on each supported desktop.
 
-Grant camera permission to the terminal/Python application on macOS. On Linux,
-OpenCV may need desktop system libraries such as libGL; camera access requires
-the correct device permissions. The base package is camera-free when embedded,
-but it uses the standard OpenCV wheel rather than a headless variant.
+Grant camera permission to the terminal or Python application on macOS. On
+Linux, camera access requires the correct device permissions. MediaPipe Tasks
+loads EGL even for CPU inference, and the standard OpenCV wheel can also need
+libGL. On Ubuntu or Debian, install these runtimes if they are missing:
+
+```bash
+sudo apt-get update
+sudo apt-get install libegl1 libgl1
+```
 
 OptiTrack uses an optional compiled Windows binding. Download the SDK separately,
 install/build a binding for your interpreter, and set `OPTITRACK_CAM_PY_PATH`
@@ -98,8 +103,8 @@ both Qt runtimes and unrelated documentation tools into the tracker environment.
 For a focused source installation, use `python -m pip install -e ".[gui,stream]"`
 in the MAVIS environment. Add the other extras only for the workflows you use.
 Sphinx is not needed for MAVIS tracking; its documentation build uses the `docs`
-extra (MkDocs). MediaPipe still declares JAX/JAXlib, Matplotlib and sounddevice
-as dependencies, so those remain installed even for camera tracking.
+extra (MkDocs). MediaPipe brings its own dependencies, including Matplotlib and
+sounddevice. The legacy Intel Mac package also depends on JAX and JAXlib.
 
 Research datasets and trained weights are stored outside the checkout. See the
 [external-data guide](research-data.md) for `--data-dir`, `--video` and
