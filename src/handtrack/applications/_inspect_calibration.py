@@ -59,8 +59,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--backend",
         choices=("optitrack", "webcam"),
-        required=True,
-        help="camera backend whose calibration artifact should be inspected",
+        default="webcam",
+        help="camera backend whose calibration artifact should be inspected (default: webcam)",
     )
     parser.add_argument("--candidate", action="store_true",
                         help="inspect the last rejected candidate, without publishing it")

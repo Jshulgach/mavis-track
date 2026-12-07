@@ -37,3 +37,37 @@ def test_lsl_hand_loss_is_all_missing_and_close_releases_outlet_references():
     assert len(samples[0][0]) == 126 and np.isnan(samples[0][0]).all()
     sender.close()
     assert sender.outlet_landmarks is None
+
+
+def test_lsl_landmarks_declare_coordinate_space_and_clock(monkeypatch):
+    from xml.etree.ElementTree import Element, SubElement
+
+    class Desc:
+        def __init__(self, node):
+            self.node = node
+
+        def append_child(self, name):
+            return Desc(SubElement(self.node, name))
+
+        def append_child_value(self, name, value):
+            SubElement(self.node, name).text = value
+
+    class StreamInfo:
+        def __init__(self, *args):
+            self.info = Element("desc")
+
+        def desc(self):
+            return Desc(self.info)
+
+    monkeypatch.setattr(broadcast, "LSL_AVAILABLE", True)
+    monkeypatch.setattr(broadcast, "StreamInfo", StreamInfo, raising=False)
+    monkeypatch.setattr(broadcast, "StreamOutlet", lambda info: info, raising=False)
+
+    for space, unit in (("calibrated_world_meters", "meters"), ("image_normalized", "normalized")):
+        sender = broadcast.LSLBroadcaster(coordinate_space=space)
+        desc = sender.outlet_landmarks.info
+        assert desc.findtext("coordinate_space") == space
+        assert desc.findtext("timestamp_clock") == "lsl_local_clock"
+        channels = desc.findall("channels/channel")
+        assert len(channels) == 126
+        assert {channel.findtext("unit") for channel in channels} == {unit}

@@ -36,7 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help=(
             "camera backend to use; defaults to HANDTRACK_BACKEND if set, "
-            "otherwise auto"
+            "otherwise webcam"
         ),
     )
     args = parser.parse_args(argv)

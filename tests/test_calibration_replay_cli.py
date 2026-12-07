@@ -53,18 +53,29 @@ def test_output_never_overwrites_observations(tmp_path, collision):
     assert source.read_bytes() == before
 
 
-def test_latest_skips_newer_partial_archive_and_uses_configured_active_path(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("backend_args", "expected_backend"), [
+    ([], "webcam"),
+    (["--backend", "optitrack"], "optitrack"),
+])
+def test_latest_skips_newer_partial_archive_and_uses_configured_active_path(
+    tmp_path, monkeypatch, capsys, backend_args, expected_backend,
+):
+    from handtrack.applications import _cli
+
     complete = archive(tmp_path/"calibration_observations_old.npz")
     partial = archive(tmp_path/"calibration_observations_new.npz", complete=False)
     os.utime(complete, (10, 10))
     os.utime(partial, (20, 20))
     active = tmp_path/"active.npz"
     active.write_bytes(b"existing calibration")
-    monkeypatch.setattr(inspection, "_load_backend_config",
-                        lambda backend: SimpleNamespace(CALIBRATION_FILE=str(active)))
+    def configuration(backend):
+        assert backend == expected_backend
+        return SimpleNamespace(CALIBRATION_FILE=str(active))
+
+    monkeypatch.setattr(inspection, "_load_backend_config", configuration)
     calls = []
     monkeypatch.setattr(replay, "replay_calibration", lambda source, dest: calls.append((source, dest)))
-    assert replay.main(["--latest", "--backend", "optitrack"]) == 0
+    assert _cli.main(["replay-calibration", "--latest", *backend_args]) == 0
     assert calls == [(complete, active)]
     assert "Skipping calibration_observations_new.npz" in capsys.readouterr().out
     assert active.read_bytes() == b"existing calibration"

@@ -490,3 +490,118 @@ def test_switching_capture_backend_maps_selected_physical_camera(app, monkeypatc
     finally:
         dialog.reject()
         wait_for(app, lambda: not dialog.timer.isActive())
+
+
+@pytest.mark.parametrize("mode,shared", [("camera", False), ("camera", True), ("nexus", False)])
+def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch, tmp_path, mode, shared):
+    import json
+    import select
+    import socket
+    import threading
+    from types import SimpleNamespace
+
+    import cv2
+
+    from mavis_track._nexus_remote import NexusRemote
+    from unity_hand_tracking.webcam.mocap_handracker_gui import StereoHandTrackerGUI
+    from unity_hand_tracking.webcam.multi_webcam import CameraManager, CameraWorker
+
+    monkeypatch.delenv("MAVIS_CAPTURE_CONTROL_PORT", raising=False)
+    monkeypatch.setattr(StereoHandTrackerGUI, "start_udp_broadcast", lambda self: None)
+    sent = []
+
+    def send_nexus(_self, action, name):
+        sent.append((action, name))
+        return {"action": action, "status": "sent_unconfirmed"}
+
+    monkeypatch.setattr(NexusRemote, "send", send_nexus)
+    manager = CameraManager.__new__(CameraManager)
+    manager.recorder = None
+    manager._record_lock = threading.Lock()
+    manager.workers = [CameraWorker(index) for index in (2, 7)]
+
+    def publish():
+        for camera in manager.workers:
+            camera.publish_frame(np.full((48, 64, 3), camera.cam_index * 10, np.uint8))
+
+    window = StereoHandTrackerGUI()
+    window.tracker = SimpleNamespace(cam_mgr=manager, calibration_available=False, cleanup=lambda: None)
+    window.is_running = True
+    panel = window.recording
+    panel.record_directory_edit.setText(str(tmp_path))
+    panel.nexus_network_checkbox.setChecked(mode == "nexus")
+    window.show()
+    try:
+        panel.setup_button.click()
+        assert panel.sync_dialog.isVisible() and panel.record_fps.value() == 30
+        assert [panel.record_codec.itemData(i) for i in range(panel.record_codec.count())] == ["MJPG", "FFV1"]
+        udp = panel.local_udp
+        assert not udp.enabled.isChecked() and udp.port.value() == 5015 and udp.listener is None
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as available:
+            available.bind(("127.0.0.1", 0))
+            port = available.getsockname()[1]
+        udp.enabled.setChecked(True)
+        udp.port.setValue(port)
+        udp.apply_button.click()
+        assert f"127.0.0.1:{port}" in udp.status.text()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+            client.connect(("127.0.0.1", port))
+
+            def request(action):
+                packet = {"mode": mode, "action": action, "trial_name": "Bench_01", "request_id": action}
+                if shared and action == "start":
+                    packet["shared_output_root"] = str(tmp_path.resolve())
+                client.send(json.dumps(packet).encode())
+                wait_for(app, lambda: bool(select.select([client], [], [], 0)[0]))
+                result = json.loads(client.recv(4096))
+                assert result["ok"] and result["request_id"] == action, result
+                return result
+
+            if shared:
+                assert request("status")["output_root"] == str(tmp_path.resolve())
+                (tmp_path / "Bench_01").mkdir()
+            publish()
+            assert request("start")["recording"]
+            recorder = manager.recorder
+            if shared:
+                assert recorder.directory == tmp_path.resolve() / "Bench_01" / "video"
+            assert not window.camera_selection_button.isEnabled()
+            listener = udp.listener
+            udp.enabled.setChecked(False)
+            udp.apply_button.click()
+            assert udp.listener is listener and "Finish the recording" in udp.status.text()
+            for _ in range(3):
+                publish()
+            if mode == "camera":
+                assert request("stop")["finishing"]
+                wait_for(app, lambda: not panel.busy)
+                assert not request("status")["camera_trial"]["active"]
+                udp.apply_button.click()
+                assert udp.listener is None and udp.status.text().startswith("Off")
+            else:
+                window.close()
+                wait_for(app, lambda: not window.isVisible())
+                assert not panel.sync_dialog.isVisible() and udp.listener is None
+
+        manifest = json.loads((recorder.directory / "manifest.json").read_text())
+        assert manifest["complete"] and manifest["camera_ids"] == [2, 7]
+        assert manifest["frames_per_camera"] == {"2": 3, "7": 3}
+        assert manifest["session_metadata"]["camera_timing"] == "host receipt"
+        rows = [json.loads(row) for row in (recorder.directory / "frames.jsonl").read_text().splitlines()]
+        for index in (2, 7):
+            frames = [row for row in rows if row["camera_index"] == index]
+            assert [row["video_frame_index"] for row in frames] == [0, 1, 2]
+            assert all(not row["sdk_timing_available"] and "sdk_frame_id" not in row for row in frames)
+            stamps = [row["host_received_monotonic"] for row in frames]
+            assert stamps[0] >= recorder.started and stamps[0] < stamps[1] < stamps[2]
+            video = cv2.VideoCapture(str(recorder.directory / manifest["video_files"][str(index)]))
+            try:
+                ok, image = video.read()
+                assert ok and image.shape == (48, 64, 3)
+                assert image.mean() == pytest.approx(index * 10, abs=3)
+            finally:
+                video.release()
+        assert sent == ([("start", "Bench_01"), ("stop", "Bench_01")] if mode == "nexus" else [])
+    finally:
+        window.close()
+        wait_for(app, lambda: not panel.busy)

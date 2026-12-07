@@ -1,7 +1,11 @@
-from handtrack.applications import gui
+import pytest
+
+from handtrack.applications import _backend_selection, gui
 
 
-def test_webcam_gui_is_default(monkeypatch):
+@pytest.mark.parametrize(("configured_backend", "expected_backend"),
+                         [(None, "webcam"), ("optitrack", "optitrack")])
+def test_gui_defaults_to_webcam_and_honors_environment(monkeypatch, configured_backend, expected_backend):
     called = {}
 
     def fake_run(module_name, passthrough_args):
@@ -9,13 +13,16 @@ def test_webcam_gui_is_default(monkeypatch):
         called["args"] = passthrough_args
         return 0
 
-    monkeypatch.delenv("HANDTRACK_BACKEND", raising=False)
+    if configured_backend is None:
+        monkeypatch.delenv("HANDTRACK_BACKEND", raising=False)
+    else:
+        monkeypatch.setenv("HANDTRACK_BACKEND", configured_backend)
     monkeypatch.setattr(gui, "_run_module_entrypoint", fake_run)
-    monkeypatch.setattr(gui, "resolve_backend", lambda requested: requested or "webcam")
+    monkeypatch.setattr(_backend_selection, "optitrack_sdk_available", lambda: True)
 
     assert gui.main([]) == 0
     assert called == {
-        "module": "handtrack.applications.webcam_gui",
+        "module": f"handtrack.applications.{expected_backend}_gui",
         "args": [],
     }
 

@@ -163,7 +163,8 @@ def main(argv=None):
     parser.add_argument('observations', type=Path, nargs='?')
     parser.add_argument('--latest', action='store_true',
                         help='use the newest complete saved observation archive')
-    parser.add_argument('--backend', choices=('optitrack', 'webcam'), default='optitrack')
+    parser.add_argument('--backend', choices=('optitrack', 'webcam'), default='webcam',
+                        help='calibration backend (default: webcam)')
     parser.add_argument('--output', type=Path,
                         help='destination; with --latest defaults to the backend active calibration')
     args = parser.parse_args(argv)

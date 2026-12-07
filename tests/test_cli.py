@@ -93,13 +93,13 @@ def test_doctor_uses_resolved_backend(monkeypatch):
     exit_code = _cli.main(["doctor"])
 
     assert exit_code == 0
-    assert called["backend"] == "optitrack"
+    assert called["backend"] == "webcam"
 
 
 def test_inspect_calibration_uses_resolved_backend(monkeypatch):
     called = {}
 
-    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: False)
+    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: True)
 
     def fake_inspect(selected_backend):
         called["backend"] = selected_backend
@@ -128,7 +128,7 @@ def test_benchmark_uses_resolved_backend(monkeypatch):
     exit_code = _cli.main(["benchmark"])
 
     assert exit_code == 0
-    assert called["backend"] == "optitrack"
+    assert called["backend"] == "webcam"
     assert called["frames"] == 60
 
 
@@ -184,16 +184,19 @@ def test_export_dispatches_to_export_runner(monkeypatch):
     assert called["session"] == "recordings/demo-session"
     assert called["variant"] == "raw_landmarks"
 
-@pytest.mark.parametrize("backend", ["webcam", "optitrack"])
-@pytest.mark.parametrize("explicit", [False, True])
-def test_gui_defaults_to_advanced_for_each_backend(monkeypatch, backend, explicit):
+@pytest.mark.parametrize(("backend_args", "expected_backend"), [
+    ([], "webcam"),
+    (["--backend", "webcam"], "webcam"),
+    (["--backend", "optitrack"], "optitrack"),
+    (["--backend", "auto"], "optitrack"),
+])
+def test_gui_defaults_to_advanced_for_each_backend(monkeypatch, backend_args, expected_backend):
     calls = []
-    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: backend == "optitrack")
+    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: True)
     monkeypatch.setattr(_cli, "_run_module_entrypoint",
                         lambda module, argv=None: calls.append((module, argv)) or 0)
-    args = ["gui"] + (["--backend", backend] if explicit else [])
-    assert _cli.main(args) == 0
-    assert calls[0][0] == _cli._BACKEND_ENTRYPOINTS[backend]["gui"]
+    assert _cli.main(["gui", *backend_args]) == 0
+    assert calls[0][0] == _cli._BACKEND_ENTRYPOINTS[expected_backend]["gui"]
 
 
 def test_gui_studio_opt_in_preserves_non_hand_modes_and_video(monkeypatch):
@@ -217,19 +220,19 @@ def test_gui_never_silently_ignores_incompatible_preview_options(args):
     assert result.value.code == 2
 
 
-def test_default_wilor_gui_uses_optitrack_dashboard_when_available(monkeypatch):
+def test_wilor_gui_uses_optitrack_dashboard_when_explicitly_requested(monkeypatch):
     calls = []
     monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: True)
     monkeypatch.setattr(_cli, "_run_module_entrypoint",
                         lambda module, argv=None: calls.append((module, argv)) or 0)
-    assert _cli.main(["gui", "--model", "wilor", "--wilor-device", "cuda"]) == 0
+    assert _cli.main(["gui", "--backend", "optitrack", "--model", "wilor", "--wilor-device", "cuda"]) == 0
     assert calls[0][0] == _cli._BACKEND_ENTRYPOINTS["optitrack"]["gui"]
     assert "--model" in calls[0][1] and "wilor" in calls[0][1]
 
 
 def test_default_wilor_webcam_routes_to_dashboard(monkeypatch):
     calls = []
-    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: False)
+    monkeypatch.setattr(_cli, "_optitrack_sdk_available", lambda: True)
     monkeypatch.setattr(_cli, "_run_module_entrypoint",
                         lambda module, argv=None: calls.append((module, argv)) or 0)
     assert _cli.main(["gui", "--model", "wilor"]) == 0

@@ -103,7 +103,9 @@ Construct `LSLBroadcaster(coordinate_space="image_normalized")` for frame API
 coordinates. Its legacy default is calibrated meters for stereo applications.
 LSL timestamps **must use `pylsl.local_clock()`**; do not pass video-relative,
 Unix, or arbitrary source timestamps directly. Empty detections produce an
-all-NaN sample. Fixed hand slots in the legacy LSL stream do not convey track IDs.
+all-NaN sample. Landmark stream metadata declares the coordinate space and
+`lsl_local_clock` timestamp domain alongside per-channel units. Fixed hand slots
+in the legacy LSL stream do not convey track IDs.
 
 ## Unity compatibility assets
 
