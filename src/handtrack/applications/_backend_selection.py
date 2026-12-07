@@ -17,7 +17,7 @@ def optitrack_sdk_available() -> bool:
 
 def resolve_backend(requested_backend: str | None = None) -> str:
     if requested_backend is None:
-        requested_backend = os.environ.get("HANDTRACK_BACKEND", "auto")
+        requested_backend = os.environ.get("HANDTRACK_BACKEND", "webcam")
 
     requested_backend = str(requested_backend).strip().lower()
     if requested_backend not in {"auto", "webcam", "optitrack"}:

@@ -67,9 +67,10 @@ Live timestamps use host receipt time relative to recording start. Fractional
 frame rates are preserved. Replay defaults to saved intervals; `--fps` overrides
 them. It accepts a session folder or an NPZ path.
 
-Backend commands support `--backend auto|webcam|optitrack`; auto prefers an
-installed OptiTrack SDK. `demo` always uses one OpenCV source. Select a backend
-explicitly when commissioning calibrated cameras.
+Camera commands default to webcams, including when the OptiTrack SDK is
+installed. Use `--backend optitrack` for OptiTrack, including when inspecting
+or replaying OptiTrack calibration. Where supported, `--backend auto` opts
+into SDK detection. `demo` always uses one OpenCV source.
 
 Combined hand/body recording uses one person's Holistic result per source frame.
 Use `--visibility-threshold 0.5` and `--max-gap 0.5` to configure quality checks.

@@ -139,8 +139,10 @@ class LSLBroadcaster(DataBroadcaster):
             f"{source_id}_lm",
         )
 
-        # Add channel metadata
-        channels = info_lm.desc().append_child("channels")
+        description = info_lm.desc()
+        description.append_child_value("coordinate_space", self.coordinate_space)
+        description.append_child_value("timestamp_clock", "lsl_local_clock")
+        channels = description.append_child("channels")
         for hand_idx in range(2):
             for i in range(21):
                 for axis in ["x", "y", "z"]:

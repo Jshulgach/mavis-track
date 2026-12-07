@@ -163,11 +163,8 @@ def _add_backend_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--backend",
         choices=("auto", "optitrack", "webcam"),
-        default="auto",
-        help=(
-            "camera backend to use; defaults to auto, which prefers OptiTrack "
-            "when its SDK is available and otherwise falls back to webcam"
-        ),
+        default="webcam",
+        help="camera backend (default: webcam); auto prefers OptiTrack when its SDK is available",
     )
 
 
@@ -227,7 +224,8 @@ def build_parser() -> argparse.ArgumentParser:
     calibration_replay_parser.add_argument("--latest", action="store_true",
                                            help="find the newest complete observations beside the active calibration")
     calibration_replay_parser.add_argument("--output", help="output file; --latest defaults to the active calibration")
-    calibration_replay_parser.add_argument("--backend", choices=("optitrack", "webcam"), default="optitrack")
+    calibration_replay_parser.add_argument("--backend", choices=("optitrack", "webcam"), default="webcam",
+                                           help="calibration backend (default: webcam)")
 
     validation_parser = subparsers.add_parser(
         'validate-calibration', help='measure distance error, jitter and repeatability at workspace locations')
