@@ -7,6 +7,8 @@ import socket
 
 import numpy as np
 
+RIG_POSE_PORT = 5011
+
 # Try importing pysl, but make it optional
 try:
     from pylsl import StreamInfo, StreamOutlet, local_clock
@@ -97,6 +99,25 @@ class UDPBroadcaster(DataBroadcaster):
             self.socket.sendto(msg, (self.ip, self.port_angles))
         except Exception as e:
             print(f"UDP Angle Error: {e}")
+
+    def send_rig_pose(self, frame_count, timestamp, body, hands, *, subject_id=None):
+        """Publish a matched, calibrated body/hand batch over local UDP."""
+        payload = {
+            "schema": "mavis.rig_pose.v1",
+            "coordinate_space": "calibrated_world_meters",
+            "timestamp_clock": "perf_counter",
+            "frame": frame_count,
+            "timestamp": timestamp,
+            "body_landmarks_m": body,
+            "hand_landmarks_m": hands,
+        }
+        if subject_id is not None:
+            payload["subject_id"] = subject_id
+        try:
+            message = json.dumps(_json_values(payload), allow_nan=False, separators=(",", ":"))
+            self.socket.sendto(message.encode("utf-8"), ("127.0.0.1", RIG_POSE_PORT))
+        except OSError as exc:
+            print(f"UDP Rig Pose Error: {exc}")
 
     def close(self):
         if self.socket:

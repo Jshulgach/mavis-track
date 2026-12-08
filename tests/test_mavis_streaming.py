@@ -1,7 +1,61 @@
 import json
+import runpy
+import socket
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import numpy as np
 
 from handtrack.io import broadcast
+
+
+def test_myoarm_bridge_keeps_forwarding_after_idle_and_closes_on_ctrl_c(monkeypatch, capsys):
+    receiver, sender = MagicMock(), MagicMock()
+    packet = {"schema": "mavis.rig_pose.v1", "coordinate_space": "calibrated_world_meters",
+              "body_landmarks_m": [[0., 0., 0.]] * 33}
+    receiver.__enter__.return_value = receiver
+    sender.__enter__.return_value = sender
+    receiver.recv.side_effect = [TimeoutError(), json.dumps(packet).encode(), KeyboardInterrupt()]
+    monkeypatch.setattr(socket, "socket", MagicMock(side_effect=[receiver, sender]))
+    monkeypatch.setattr(sys, "argv", ["mavis_to_myohand.py", "--myoarm"])
+    path = Path(__file__).resolve().parents[1] / "examples/03_streaming/mavis_to_myohand.py"
+    runpy.run_path(str(path), run_name="__main__")
+    receiver.settimeout.assert_called_once_with(0.2)
+    sender.sendto.assert_called_once()
+    receiver.__exit__.assert_called_once()
+    sender.__exit__.assert_called_once()
+    assert "MyoArm bridge stopped." in capsys.readouterr().out
+
+
+def test_rig_body_and_right_hand_reach_myoarm_bridge():
+    output = []
+    sender = broadcast.UDPBroadcaster.__new__(broadcast.UDPBroadcaster)
+    sender.socket = SimpleNamespace(sendto=lambda datagram, address: output.append((datagram, address)))
+    body = np.arange(99, dtype=float).reshape(33, 3)
+    body[14] = np.nan
+    hand = np.zeros((21, 3))
+    sender.send_rig_pose(21, 12.5, body, {"left": hand + 1, "right": hand}, subject_id="session:2")
+
+    datagram, address = output[0]
+    assert address == ("127.0.0.1", 5011)
+    packet = json.loads(datagram)
+    assert packet["frame"] == 21 and packet["timestamp"] == 12.5
+    assert packet["timestamp_clock"] == "perf_counter"
+    assert b"NaN" not in datagram
+    path = Path(__file__).resolve().parents[1] / "examples/03_streaming/mavis_to_myohand.py"
+    convert = runpy.run_path(str(path))["myoarm_pose"]
+    pose = convert(packet, 3)
+    assert pose["subject_id"] == "session:2"
+    assert pose["seq"] == 3 and pose["body_landmark_order"] == "mediapipe_pose_33"
+    assert pose["body_landmarks_m"][14] is None
+    assert pose["body_landmarks_m"][13] is None and pose["body_landmarks_m"][15] is None
+    assert pose["body_landmarks_m"][16] == body[16].tolist()
+    assert pose["body_landmarks_m"][11] == body[11].tolist()  # Torso reference.
+    assert pose["landmarks_m"] == hand.tolist()
+    assert convert({**packet, "coordinate_space": "image_normalized"}, 4) is None
+    assert "landmarks_m" not in convert({**packet, "hand_landmarks_m": {"left": hand.tolist()}}, 4)
 
 
 def test_udp_sends_hand_loss_and_valid_json_with_missing_coordinates(monkeypatch):

@@ -1,5 +1,6 @@
 """Reconstruct dashboard landmarks from time-matched, calibrated camera views."""
 
+from dataclasses import replace
 from itertools import combinations
 
 import cv2
@@ -8,6 +9,30 @@ import numpy as np
 from mavis_track._capture import MAX_RECEIPT_SKEW
 
 from ._landmark_sources import LandmarkObservation
+
+
+class BodyPoseSmoother:
+    """Filter fresh rig body points while preserving occlusions and timing."""
+
+    def __init__(self):
+        self.previous = None
+
+    def apply(self, observations):
+        body = next((obs for obs in observations if obs.region == "body"), None)
+        previous = self.previous
+        if (body is not None and previous is not None and body.timestamp is not None and previous.timestamp is not None
+                and body.points.shape == previous.points.shape):
+            dt = body.timestamp - previous.timestamp
+            if 0. <= dt <= .25:
+                points = body.points.copy()
+                shared = body.valid & previous.valid
+                alpha = -np.expm1(-dt / .10)
+                points[shared] = previous.points[shared] + alpha * (points[shared] - previous.points[shared])
+                smoothed = replace(body, points=points)
+                observations = tuple(smoothed if obs is body else obs for obs in observations)
+                body = smoothed
+        self.previous = body
+        return observations
 
 
 def _triangulate(pixels, valid, projections, rays, threshold):

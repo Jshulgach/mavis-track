@@ -125,7 +125,7 @@ WiLoR can reopen the cameras without attempting to restart a shut-down native
 singleton. Start/model selection remains blocked while WiLoR finishes stopping.
 Only one capture session can own the cameras at a time.
 
-**Enable Inference** can be switched independently while cameras keep streaming.
+The **Live → Inference** checkbox can be switched independently while cameras keep streaming.
 **Start Recording** saves per-camera videos, frame timing sidecars and sampled
 OptiHub configuration with inference on or off. OptiHub 2 (2011) input levels and
 individual electrical edges are unavailable through the legacy SDK; configuration

@@ -162,7 +162,7 @@ def angle_between(v1, v2):
     return np.degrees(np.arccos(dot))
 
 
-def finger_bend_angles(landmarks):
+def finger_bend_angles(landmarks, *, log=True):
     def joint_angle(a, b, c):
         # Joint angle at b from segments (a-b) and (c-b).
         v1 = a - b
@@ -190,16 +190,17 @@ def finger_bend_angles(landmarks):
         )
     angles["thumb_cmc_mcp"] = joint_angle(landmarks[1], landmarks[2], landmarks[3])
     angles["thumb_ip"] = joint_angle(landmarks[2], landmarks[3], landmarks[4])
-    print(
-        "\r[Bend MCP] "
-        f"Th:{angles['thumb_cmc_mcp']:.1f}° "
-        f"I:{angles['index_mcp']:.1f}° "
-        f"M:{angles['middle_mcp']:.1f}° "
-        f"R:{angles['ring_mcp']:.1f}° "
-        f"P:{angles['pinky_mcp']:.1f}°",
-        end="",
-        flush=True,
-    )
+    if log:
+        print(
+            "\r[Bend MCP] "
+            f"Th:{angles['thumb_cmc_mcp']:.1f}° "
+            f"I:{angles['index_mcp']:.1f}° "
+            f"M:{angles['middle_mcp']:.1f}° "
+            f"R:{angles['ring_mcp']:.1f}° "
+            f"P:{angles['pinky_mcp']:.1f}°",
+            end="",
+            flush=True,
+        )
     return angles
 
 
@@ -388,7 +389,7 @@ def clear_splay_zero():
         SPLAY_ZERO_OFFSETS[name] = 0.0
 
 
-def finger_splay_angles_v2(landmarks) -> dict[str, float]:
+def finger_splay_angles_v2(landmarks, *, log=True) -> dict[str, float]:
     """
     Compute per-finger splay angles using wrist→tip vectors (v2 method).
 
@@ -438,16 +439,17 @@ def finger_splay_angles_v2(landmarks) -> dict[str, float]:
         zeroed = raw_angle - SPLAY_ZERO_OFFSETS[name]
         angles[f"{name}_splay"] = _compress_splay_angle(-zeroed, name)
 
-    debug_msg = (
-        f"\r[Splay v2] "
-        f"I:{angles['index_splay']:.1f}° "
-        f"M:{angles['middle_splay']:.1f}° "
-        f"R:{angles['ring_splay']:.1f}° "
-        f"P:{angles['pinky_splay']:.1f}°"
-    )
-    if pinky_v_f_2d is not None:
-        debug_msg += f" | pinky_v_f_2d: [{pinky_v_f_2d[0]:.2f}, {pinky_v_f_2d[1]:.2f}]"
-    print(debug_msg, end="", flush=True)
+    if log:
+        debug_msg = (
+            f"\r[Splay v2] "
+            f"I:{angles['index_splay']:.1f}° "
+            f"M:{angles['middle_splay']:.1f}° "
+            f"R:{angles['ring_splay']:.1f}° "
+            f"P:{angles['pinky_splay']:.1f}°"
+        )
+        if pinky_v_f_2d is not None:
+            debug_msg += f" | pinky_v_f_2d: [{pinky_v_f_2d[0]:.2f}, {pinky_v_f_2d[1]:.2f}]"
+        print(debug_msg, end="", flush=True)
     return angles
 
 

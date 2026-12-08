@@ -316,7 +316,7 @@ an already running GUI after pulling this fix. Close the GUI before opening a
 separate calibration or vendor camera application.
 
 When cameras start, the GUI checks the same saved calibration, camera IDs and
-resolutions as MediaPipe. A usable calibration enables **Show 3D View** and its
+resolutions as MediaPipe. A usable calibration enables **Live → Show 3D** and its
 top, front, side, isometric and palm-plane projections. Enable that checkbox
 after **Start Tracking** to see the WiLoR wireframe mesh and its own 21-joint
 skeleton together. These views are centered/zoomed around the hands rather than

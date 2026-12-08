@@ -29,18 +29,21 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 `mavis-track gui` defaults to the advanced dashboard for either camera
 backend. `--advanced-hands` remains accepted for compatibility. Webcam source selection
 uses the dashboard's **Choose cameras** controls. Use `--studio` or `demo`
-explicitly for a video source. Both dashboards offer **Model** and **Enable
-inference**. With MediaPipe, check any combination of **Hands**, **Body**, and
-**Face**. Body and face track one person and one face per view, respectively.
-WiLoR supports hands only. Dashboard inference starts off. Clearing every
-MediaPipe checkbox also pauses inference and keeps camera streams open. Model
+explicitly for a video source. Both dashboards put **Inference**, the model
+selector, and the **Hands**,
+**Body**, and **Face** region checkboxes in **Live**. Inference starts off.
+WiLoR supports hands only. MediaPipe's **Person** selector can isolate one
+subject across calibrated views; see [person selection](webcams.md#select-a-person).
+Clearing all regions pauses region inference. With person selection enabled,
+the pose detector continues to identify people; camera capture stays active. Model
 loading and inference run in background workers. For OptiTrack engine changes,
 use Stop Cameras, select the model, then Start Cameras.
 
 All selected MediaPipe regions show per-camera overlays. With matching rig
 calibration and clear views from two or more cameras, they also appear together
-in **Show 3D View** and as rig signals in **Landmark tracker**. Use Hands alone
-for the existing hand angle outputs and hand streams. Use the separate
+in **Live → Show 3D** and as rig signals in **Landmark tracker**. Use Hands alone
+for the existing hand angle outputs and hand streams. Person selection also
+publishes hand streams with combined regions. Use the separate
 `record --mode hand-body` workflow for combined numeric recording.
 
 ```bash

@@ -199,7 +199,7 @@ The older illumination-only release remains available at its original tag.
 After restart, `doctor` should report `optitrack:illumination`,
 `optitrack:frame-timing` and `optitrack:sync-control` as binding ready.
 This verifies available entrypoints; it does not measure electrical lock or
-exposure alignment. Apply the desired preset in **Recording / sync setup…**
+exposure alignment. Apply the desired preset in **Settings → Recording and sync**
 after starting cameras. See [recording and synchronization](optitrack-recording.md).
 
 `optitrack:illumination` reports that the binding is ready.

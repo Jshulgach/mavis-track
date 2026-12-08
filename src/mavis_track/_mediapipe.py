@@ -14,7 +14,20 @@ __version__ = mediapipe.__version__
 
 
 def _landmarks(points):
-    return SimpleNamespace(landmark=points) if points else None
+    """Adapt Tasks landmarks to the active drawing backend without filling gaps."""
+    if not points:
+        return None
+    if hasattr(mediapipe, 'solutions'):
+        from mediapipe.framework.formats import landmark_pb2
+
+        # Legacy drawing uses protobuf HasField(), which Tasks landmarks lack.
+        fields = ('x', 'y', 'z', 'visibility', 'presence')
+        return landmark_pb2.NormalizedLandmarkList(landmark=[
+            landmark_pb2.NormalizedLandmark(**{
+                field: value for field in fields if (value := getattr(point, field, None)) is not None
+            }) for point in points
+        ])
+    return SimpleNamespace(landmark=points)
 
 
 class _TaskDetector:

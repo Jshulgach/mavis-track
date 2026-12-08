@@ -17,8 +17,8 @@ Neither action starts recording or changes camera capture.
 
 ## Interactive 3D workspace
 
-With rig calibration loaded, turn on **Show 3D View** and select
-**Interactive 3D** in the Cameras tab. The grid and XYZ axes use calibrated
+With rig calibration loaded, turn on **Live → Show 3D** and select
+**Interactive 3D** under **Settings → Display**. The grid and XYZ axes use calibrated
 camera-0 coordinates in metres. The origin is the first camera in the saved
 calibration order, and the XZ grid marks the rig reference plane.
 

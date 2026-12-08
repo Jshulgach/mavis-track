@@ -2,6 +2,103 @@
 
 Real-time landmark streaming for integration with other applications.
 
+## Drive the MyoHand simulator
+
+On the same computer, open the `emg2pose` desktop viewer in one terminal:
+
+```powershell
+# Run these from the emg2pose checkout.
+.\.venv\Scripts\python.exe -m pip install -e ".[desktop]"
+.\.venv\Scripts\python.exe scripts/live_myohand.py udp --model myohand --palm-orientation
+```
+
+From the MAVIS checkout, run the bridge in another terminal:
+
+```powershell
+python examples/03_streaming/mavis_to_myohand.py --myoarm
+```
+
+In the MAVIS dashboard, start your calibrated cameras. In **Live**, enable
+**Inference**, select **MediaPipe**, and keep **Hands** as the sole region.
+In **Settings → Streaming**, enable **Broadcast over UDP/LSL** and leave
+**Broadcast Hand** on its default, **Right**. Keep the right hand visible in at least two
+calibrated views.
+
+If the detected hand label changes as you rotate your right hand, choose
+**Single hand as Right** under **Broadcast Hand**. This routes one calibrated
+hand to the right-hand model. When both hands are tracked, use **Right** to
+select by the detected side.
+
+The `--myoarm` bridge reads calibrated hand data on UDP `5011` with either
+viewer model. Enable **Body** when you want to send shoulder and elbow data
+as well. The bridge forwards the pose to the viewer on `50123`. MAVIS
+also publishes the existing hand-only stream on UDP `5005`.
+MyoHand fits the fingers in a palm-relative frame and uses the hand landmarks
+to estimate wrist rotation when launched with `--palm-orientation`.
+Start with an open, neutral hand, or
+press **N** in the viewer to re-zero. This drives the model's wrist and forearm
+coordinates together. Measuring them separately requires forearm tracking.
+
+## Drive the shoulder and elbow in MyoArm
+
+Keep the shoulders, hips, elbow, and right wrist visible in at least two
+calibrated views. Enable **MediaPipe**, **Hands**, and **Body** in **Live**,
+and **Broadcast over UDP/LSL** in **Settings → Streaming**.
+
+In `emg2pose`, start the arm viewer:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/live_myohand.py udp --model myoarm --palm-orientation
+```
+
+From the MAVIS checkout, run:
+
+```powershell
+.\.venv\Scripts\python.exe examples/03_streaming/mavis_to_myohand.py --myoarm
+```
+
+The dashboard publishes one calibrated body-and-hand packet per inference
+batch to localhost UDP port `5011`. The bridge sends the right hand, right
+arm, and torso reference landmarks to MyoArm on `50123`.
+With **Enable Smoothing** on, the 3D view and bridge stream both use the
+smoothed calibrated body landmarks. MyoArm uses the torso as a reference for
+shoulder motion and holds joint targets when landmarks are occluded. For
+elbow-only or shoulder-and-elbow visualization you can leave **Hands** off.
+The stream uses the same reconstructed landmarks as **Show 3D**. Check
+**Settings → Diagnostics** for the number of calibrated right-hand points.
+If the hand is detected in only one camera, those 2D points do not enter the
+3D stream.
+With a hand visible, press **N** in MyoArm while holding a neutral wrist to
+reset palm alignment. The reconstructed hand drives wrist flexion and
+extension, side-to-side deviation, and forearm roll. Body landmarks drive the
+shoulder and elbow, while the wrist can start tracking with only the hand visible.
+The viewer terminal shows each signed estimate and flags any model limit reached.
+
+### Select one person in a shared capture space
+
+In **Live**, turn on **Inference**, choose **MediaPipe**, and set **Person**
+to **Auto (single)**. Enable any combination of **Hands**, **Body**, and
+**Face**. MAVIS locks onto a sole visible person. When several people are
+visible, the camera preview can show inference while MAVIS waits for your
+choice. Choose a numbered **Person** from the dropdown to start streaming
+their pose once calibrated views match. The selected label is green.
+Visible people are numbered from 1.
+
+With **Broadcast over UDP/LSL** enabled, the selected person's reconstructed
+body and hands stream on UDP `5011` with the same `--myoarm` bridge
+command. The selected hands also use the regular UDP hand and angle ports
+and LSL. Keep the shoulders and hips visible across two time-matched
+calibrated views for the strongest match. 2D inference can continue on a
+clearly isolated person while 3D waits for matching views.
+
+If a crossing makes the match ambiguous or the selected person leaves,
+the stream pauses and the viewer holds its last target. Choose the person
+again when the labels reappear.
+
+Person selection uses the MediaPipe Tasks pose model. Use
+`mavis-track models pose` to cache it before taking a computer offline.
+The **Off (legacy)** setting keeps automatic inference without person selection.
+
 ## Quick Start: UDP Broadcasting (Recommended)
 
 The easiest way to stream landmarks is using the GUI applications with built-in UDP broadcasting:

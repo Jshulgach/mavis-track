@@ -532,8 +532,9 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
     panel.nexus_network_checkbox.setChecked(mode == "nexus")
     window.show()
     try:
-        panel.setup_button.click()
-        assert panel.sync_dialog.isVisible() and panel.record_fps.value() == 30
+        controls = window.control_panel
+        controls.show_settings("Recording and sync")
+        assert panel.sync_settings.isVisible() and panel.record_fps.value() == 30
         assert [panel.record_codec.itemData(i) for i in range(panel.record_codec.count())] == ["MJPG", "FFV1"]
         udp = panel.local_udp
         assert not udp.enabled.isChecked() and udp.port.value() == 5015 and udp.listener is None
@@ -570,8 +571,15 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
             udp.enabled.setChecked(False)
             udp.apply_button.click()
             assert udp.listener is listener and "Finish the recording" in udp.status.text()
-            for _ in range(3):
-                publish()
+            publish()
+            controls.tabs.setCurrentWidget(controls.live_scroll)
+            assert panel.record_button.isVisible() and panel.record_button.text() == "Stop Recording"
+            assert manager.recorder is recorder and request("status")["recording"]
+            publish()
+            controls.show_settings("Display")
+            assert panel.record_button.isVisible() and panel.record_button.text() == "Stop Recording"
+            assert manager.recorder is recorder and udp.listener is listener
+            publish()
             if mode == "camera":
                 assert request("stop")["finishing"]
                 wait_for(app, lambda: not panel.busy)
@@ -581,7 +589,7 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
             else:
                 window.close()
                 wait_for(app, lambda: not window.isVisible())
-                assert not panel.sync_dialog.isVisible() and udp.listener is None
+                assert udp.listener is None
 
         manifest = json.loads((recorder.directory / "manifest.json").read_text())
         assert manifest["complete"] and manifest["camera_ids"] == [2, 7]

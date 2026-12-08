@@ -350,10 +350,12 @@ class LandmarkDashboard:
         self.panel.reset_session(reason)
 
     def legacy(self, frames, results, hands, labels, masks, sources, received_at, timestamp):
-        observations = calibrated_hands(hands, list(labels), timestamp, masks=masks)
+        reconstructed = calibrated_hands(hands, list(labels), timestamp, masks=masks)
+        observations = reconstructed
         if len(received_at) == len(frames):
-            observations += mediapipe_views(frames, results, sources, received_at, flip=True)
+            observations = [*reconstructed, *mediapipe_views(frames, results, sources, received_at, flip=True)]
         self.panel.observe(observations)
+        return reconstructed
 
     def regions(self, packet):
         if packet.model == "wilor":

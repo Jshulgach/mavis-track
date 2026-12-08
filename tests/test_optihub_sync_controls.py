@@ -146,10 +146,8 @@ def test_gui_requires_apply_and_blocks_changes_while_recording(monkeypatch, rig)
     window = gui.StereoHandTrackerGUI()
     manager, sdk, calls, values = rig
     try:
-        assert window.sync_preset_combo.window() == window.sync_dialog
-        assert window.record_fps.window() == window.sync_dialog
-        assert window.nexus_network_checkbox.window() == window.sync_dialog
-        assert window.local_udp.window() == window.sync_dialog
+        for control in (window.sync_preset_combo, window.record_fps, window.nexus_network_checkbox, window.local_udp):
+            assert window.sync_settings.isAncestorOf(control)
         assert window.trial_name_edit.window() == window
         assert not window.nexus_network_checkbox.isChecked()
         assert window.nexus_address_edit.text() == '172.26.116.93'
@@ -176,6 +174,70 @@ def test_gui_requires_apply_and_blocks_changes_while_recording(monkeypatch, rig)
         assert not window.sync_apply_btn.isEnabled()
         assert not window.sync_preset_combo.isEnabled()
     finally:
+        window.tracker = None
+        window.is_running = False
+        window.close()
+        app.processEvents()
+
+
+def test_optitrack_dashboard_tabs_keep_recording_active(monkeypatch, tmp_path):
+    import json
+    import time
+
+    import numpy as np
+    from PyQt5.QtWidgets import QApplication
+
+    from mavis_track._camera_recording import CameraRecording
+    from unity_hand_tracking.optitrack_cam_py import mocap_handtrack_gui as gui
+
+    monkeypatch.setattr(gui.StereoHandTrackerGUI, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(gui.StereoHandTrackerGUI, "stop_udp_broadcast", lambda self: None)
+    monkeypatch.delenv("MAVIS_CAPTURE_CONTROL_PORT", raising=False)
+    app = QApplication.instance() or QApplication([])
+    window = gui.StereoHandTrackerGUI()
+    manager = SimpleNamespace(recorder=None, workers=[])
+
+    def start_recording(directory, **kwargs):
+        manager.recorder = CameraRecording(directory, camera_ids=(0,), **kwargs)
+
+    def stop_recording():
+        manager.recorder.close()
+        manager.recorder = None
+
+    manager.start_recording = start_recording
+    manager.stop_recording = stop_recording
+    window.tracker = SimpleNamespace(cam_mgr=manager)
+    window.is_running = True
+    window.trial_name_edit.setText("Sidebar")
+    window.record_directory_edit.setText(str(tmp_path))
+    window.show()
+    panel = window.control_panel
+    try:
+        window._update_capture_controls()
+        window.record_btn.click()
+        recorder = manager.recorder
+        assert recorder is not None, window.record_status.text()
+        image = np.zeros((48, 64, 3), np.uint8)
+        for section in ("Recording and sync", None, "Display"):
+            if section is None:
+                panel.tabs.setCurrentWidget(panel.live_scroll)
+            else:
+                panel.show_settings(section)
+            app.processEvents()
+            assert window.record_btn.isVisible() and window.record_btn.text() == "Stop Recording"
+            assert manager.recorder is recorder
+            recorder.frame(0, image, {"host_received_monotonic": time.perf_counter()})
+            window._update_capture_controls()
+            assert window.record_status.text().startswith("REC ·")
+        window.record_btn.click()
+        window._record_stop_thread.join(timeout=5)
+        window._update_capture_controls()
+        manifest = json.loads((recorder.directory / "manifest.json").read_text())
+        assert manifest["complete"] and manifest["frames_per_camera"] == {"0": 3}
+        assert "Saved" in window.record_status.text()
+    finally:
+        if manager.recorder is not None and window._record_stop_thread is None:
+            manager.stop_recording()
         window.tracker = None
         window.is_running = False
         window.close()

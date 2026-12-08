@@ -9,8 +9,16 @@ import numpy as np
 import pytest
 
 from handtrack.applications import _region_inference as inference
-from handtrack.applications._landmark_sources import LandmarkObservation
-from handtrack.applications._region_geometry import reconstruct_regions
+from handtrack.applications._dashboard_modes import DashboardModes
+from handtrack.applications._landmark_sources import (
+    LandmarkObservation,
+    mediapipe_views,
+)
+from handtrack.applications._person_selection import TORSO, PersonView
+from handtrack.applications._region_geometry import (
+    BodyPoseSmoother,
+    reconstruct_regions,
+)
 
 
 def wait_for(predicate, app=None, timeout=6):
@@ -55,6 +63,281 @@ def camera_rig(sources, matrices, offsets, distortion=None):
                            projection_matrices=projections, max_reprojection_error=2.)
 
 
+@pytest.mark.parametrize("backend, module_name", [
+    ("webcam", "mocap_handracker_gui"), ("optitrack_cam_py", "mocap_handtrack_gui"),
+])
+@pytest.mark.parametrize("detector_label, hand_filter", [("Left", "Right"), ("Right", "Single hand as Right")])
+def test_hands_only_dashboard_publishes_calibrated_pose_for_the_rig_bridge(
+    backend, module_name, detector_label, hand_filter, app, monkeypatch,
+):
+    cls = importlib.import_module(f"unity_hand_tracking.{backend}.{module_name}").StereoHandTrackerGUI
+    monkeypatch.setattr(cls, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(cls, "stop_udp_broadcast", lambda self: None)
+    window = cls()
+    window.inference_checkbox.setChecked(True)
+    window.hand_pref_combo.setCurrentText(hand_filter)
+    window.apply_kalman = False
+    window.udp_enabled = True
+    window._debug_stream_logged = True
+    window.tracker = SimpleNamespace(calibration_available=True, camera_ids=(0, 1), get_fps_stats=dict)
+    if backend == "optitrack_cam_py":
+        monkeypatch.setattr(window, "_update_capture_controls", lambda: None)
+        window.calc_splay = False
+
+    points = np.arange(63, dtype=float).reshape(21, 3) / 300 + [0., 0., 1.]
+    camera_count = np.full(21, 2)
+    camera_count[9] = 1
+    labels = [SimpleNamespace(classification=[SimpleNamespace(label=detector_label)])]
+    result = SimpleNamespace(multi_handedness=labels, multi_hand_landmarks=[])
+    frame = ([], [(points, {0, 1}, np.ones(21, dtype=bool), np.zeros(21), camera_count)], [result], {})
+    window._proc_thread = SimpleNamespace(
+        error=None, is_alive=lambda: True, get_latest=lambda: frame, get_processing_fps=lambda: 30.,
+        result_received_at=(), result_timestamp=5.25)
+    rig_packets, legacy_packets = [], []
+    window.broadcaster = SimpleNamespace(
+        send_rig_pose=lambda *args: rig_packets.append(args),
+        send_landmarks=lambda *args: legacy_packets.append(args), send_angles=lambda *_: None)
+
+    window.is_running = True
+    try:
+        controller = window._dashboard_modes
+        assert controller.regions == ("hands",) and not controller.person_selection
+        assert not controller.uses_regions
+        window.update_frame()
+        assert window.is_running and len(rig_packets) == len(legacy_packets) == 1
+        _, stamp, body, hands = rig_packets[0]
+        assert stamp == 5.25 and body is None and set(hands) == {"right"}
+        np.testing.assert_array_equal(hands["right"][camera_count >= 2], points[camera_count >= 2])
+        assert np.isnan(hands["right"][9]).all()
+
+        if hand_filter == "Single hand as Right":
+            two_hands = [LandmarkObservation(("mediapipe", "rig", side), side, "hand", "rig", "m", stamp,
+                                             points, camera_count >= 2, side)
+                         for side in ("Left", "Right")]
+            controller.publish_calibrated_pose(two_hands, stamp)
+            assert len(rig_packets) == 1
+
+        window.tracker.calibration_available = False
+        window.update_frame()
+        assert len(rig_packets) == 1
+    finally:
+        window.is_running = False
+        window._proc_thread = None
+        window.tracker = None
+        window.close()
+
+
+def rig_publisher(*, selected=True, udp=True):
+    sent = SimpleNamespace(rig=[], landmarks=[], angles=[])
+    controller = DashboardModes.__new__(DashboardModes)
+    controller.webcam = False
+    controller.person_combo = SimpleNamespace(currentData=lambda: "auto" if selected else "off")
+    controller.owner = SimpleNamespace(
+        model_combo=SimpleNamespace(currentData=lambda: "mediapipe"),
+        tracker=SimpleNamespace(calibration_available=True), frame_count=1, hand_preference="Right",
+        _hand_matches_preference=lambda side: side == "Right", lsl_broadcaster=object(),
+        broadcaster=SimpleNamespace(send_rig_pose=lambda *args, **kwargs: sent.rig.append((args, kwargs))) if udp else None,
+        broadcast_landmarks=lambda *args: sent.landmarks.append(args),
+        broadcast_joint_angles=lambda *args: sent.angles.append(args),
+    )
+    return controller, sent
+
+
+def rig_observation(region, count, timestamp):
+    key = ("mediapipe", "rig", "Right" if region == "hand" else "body")
+    points = np.arange(count * 3, dtype=float).reshape(count, 3) / 100
+    return LandmarkObservation(key, region, region, "rig", "m", timestamp, points, np.ones(count, bool), key)
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_rig_packet_preserves_capture_time_despite_inference_delay(selected):
+    controller, sent = rig_publisher(selected=selected)
+    packet = SimpleNamespace(model="mediapipe", person=1, subject_id="session:1", finished_at=10.4,
+                             reconstructed=(rig_observation("body", 33, 9.98), rig_observation("hand", 21, 10.)))
+    controller._broadcast_rig_pose(packet)
+    assert sent.rig[0][0][1] == 10.
+    assert sent.rig[0][1]["subject_id"] == "session:1"
+
+
+@pytest.mark.parametrize("udp", [False, True])
+@pytest.mark.parametrize("loss", ["body_only", "no_reconstruction", "filtered_hand"])
+def test_selected_person_publishes_hand_loss_but_keeps_identity_pause(udp, loss):
+    controller, sent = rig_publisher(udp=udp)
+    hand = rig_observation("hand", 21, 10.)
+    body = rig_observation("body", 33, 10.)
+    packet = SimpleNamespace(model="mediapipe", person=1, subject_id="session:1", finished_at=10.4,
+                             reconstructed=(body, hand))
+    controller._broadcast_rig_pose(packet)
+    assert len(sent.landmarks) == len(sent.angles) == 1
+    if loss == "filtered_hand":
+        hand = LandmarkObservation(("mediapipe", "rig", "Left"), "Left", "hand", "rig", "m", 10.,
+                                   hand.points, hand.valid, ("mediapipe", "rig", "Left"))
+    packet.reconstructed = (body,) if loss == "body_only" else (hand,) if loss == "filtered_hand" else ()
+    controller._broadcast_rig_pose(packet)
+    assert sent.landmarks[-1] == ([], 0)
+    assert sent.angles[-1] == ([],)
+    assert len(sent.landmarks) == len(sent.angles) == 2
+    if udp and loss == "body_only":
+        assert len(sent.rig) == 2 and sent.rig[-1][0][3] == {}
+        np.testing.assert_array_equal(sent.rig[-1][0][2], body.points)
+    packet.person = None
+    controller._broadcast_rig_pose(packet)
+    assert len(sent.landmarks) == len(sent.angles) == 2
+
+
+def test_selected_crop_maps_hand_back_to_camera_pixels():
+    frame = np.zeros((480, 640, 3), np.uint8)
+    owner = np.zeros(frame.shape[:2], dtype=bool)
+    owner[100:300, 250:390] = True
+    wrist = SimpleNamespace(x=.5, y=.25, z=.1)
+    hand = SimpleNamespace(landmark=[wrist])
+
+    def process(rgb):
+        assert rgb.shape[:2] == (232, 172)
+        return SimpleNamespace(hands=[hand], faces=[])
+
+    model = SimpleNamespace(process=process, draw=lambda *_: None)
+    inference.RegionInferenceWorker._mediapipe_view({"hands": model}, frame, ownership=owner)
+    assert (wrist.x, wrist.y, wrist.z) == pytest.approx((.5, 142 / 480, .1 * 172 / 640))
+
+
+@pytest.mark.parametrize("backend, module_name", [
+    ("webcam", "mocap_handracker_gui"), ("optitrack_cam_py", "mocap_handtrack_gui"),
+])
+@pytest.mark.parametrize("interruption", ["crossing", "departure", "uncalibrated", "uncalibrated_crowd", "view_skew"])
+def test_dashboard_person_lock_pauses_calibrated_udp(backend, module_name, interruption, app, monkeypatch):
+    from handtrack.tracker._mediapipe_modes import MediaPipeModeTracker
+
+    cls = importlib.import_module(f"unity_hand_tracking.{backend}.{module_name}").StereoHandTrackerGUI
+    monkeypatch.setattr(cls, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(cls, "stop_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(MediaPipeModeTracker, "draw", staticmethod(lambda *_: None))
+    window = cls()
+    controller = window._dashboard_modes
+    manager = Manager()
+    matrix = np.array([[40., 0., 32.], [0., 40., 24.], [0., 0., 1.]])
+    offsets = (0., -.3)
+    window.tracker = camera_rig(manager.camera_indices, [matrix, matrix], offsets)
+    window.tracker.cam_mgr = manager
+    sent, landmark_packets, angle_packets = [], [], []
+    window.broadcaster = SimpleNamespace(send_rig_pose=lambda *args, **kwargs: sent.append((args, kwargs)))
+    monkeypatch.setattr(window, "broadcast_landmarks", lambda hands, _: landmark_packets.append(hands) if hands else None)
+    monkeypatch.setattr(window, "broadcast_joint_angles", lambda angles: angle_packets.append(angles) if angles else None)
+    monkeypatch.setattr(inference, "create_person_detector", lambda: SimpleNamespace(close=lambda: None))
+
+    torso = np.zeros((33, 3))
+    torso[list(TORSO)] = [[-.10, -.10, 0.], [.10, -.10, 0.], [-.08, .14, 0.], [.08, .14, 0.]]
+    initial = [(-.55, -.12, 1.5), (.55, .12, 1.5)]
+    preview = interruption in ("uncalibrated", "uncalibrated_crowd", "view_skew")
+    if preview:
+        if interruption != "uncalibrated_crowd":
+            initial = initial[:1]
+        window.tracker.calibration_available = interruption == "view_skew"
+    sample = {None: initial}
+    received = [None]
+    detected = {}
+    skew = .12 if interruption == "view_skew" else 0.
+
+    def project(points, origin, slot):
+        xy, _ = cv2.projectPoints(
+            points + origin, np.zeros(3), np.array([offsets[slot], 0., 0.]), matrix, np.zeros(5))
+        return xy[:, 0]
+
+    def fake_detect(_, frame, slot):
+        detected[slot] = received[0]
+        views = []
+        for origin in sample[received[0]]:
+            xy = project(torso, origin, slot)
+            landmarks = [SimpleNamespace(x=x / 64, y=y / 48, visibility=1.) for x, y in xy]
+            mask = np.zeros(frame.shape[:2], dtype=np.float32)
+            cx, cy = np.rint(xy[0]).astype(int)
+            cv2.circle(mask, (cx, cy), 6, 1., -1)
+            views.append(PersonView(slot, xy[list(TORSO)], mask, SimpleNamespace(landmark=landmarks), width=64))
+        return views if slot == 0 else views[::-1]
+
+    def fake_region(mode, *_):
+        def process(rgb):
+            assert 0 < np.count_nonzero(rgb) < rgb.size
+            slot = manager.camera_indices.index(int(rgb.max()))
+            assert detected[slot] == received[0]  # The selected mask comes from this capture batch.
+            points = np.zeros((21 if mode == "hands" else 8, 3))
+            xy = project(points, initial[0], slot) / [64, 48]
+            result = SimpleNamespace(landmark=[SimpleNamespace(x=u, y=v) for u, v in xy])
+            if mode == "hands":
+                handedness = SimpleNamespace(classification=[SimpleNamespace(label="Left")])
+                raw = SimpleNamespace(multi_hand_landmarks=[result], multi_handedness=[handedness])
+                return SimpleNamespace(raw=raw, hands=[result], faces=[], poses=[])
+            return SimpleNamespace(raw=SimpleNamespace(multi_face_landmarks=[result]), hands=[], faces=[result], poses=[])
+        return SimpleNamespace(process=process, close=lambda: None, draw=lambda *_: None)
+
+    monkeypatch.setattr(inference, "detect_people", fake_detect)
+    monkeypatch.setattr(inference, "create_mediapipe", fake_region)
+    stamp = time.perf_counter()
+    received[0] = stamp
+    sample[stamp] = initial
+    for slot, worker in enumerate(manager.workers):
+        worker.get_snapshot = lambda worker=worker, slot=slot: (worker.frame, received[0] - slot * skew)
+
+    def packet_for_stamp():
+        packet = controller.worker.snapshot()[0] if controller.worker else None
+        return packet if packet and packet.received_at == (received[0], received[0] - skew) else None
+
+    window.is_running = True
+    try:
+        controller.region_checks["face"].setChecked(True)
+        controller.region_checks["pose"].setChecked(True)
+        controller.person_combo.setCurrentIndex(1)
+        window.inference_checkbox.setChecked(True)
+        wait_for(packet_for_stamp, app)
+        controller.tick()
+        if preview:
+            assert {obs.region for obs in packet_for_stamp().observations} == {"hand", "body", "face"}
+            assert not packet_for_stamp().reconstructed
+            assert not sent and not landmark_packets and not angle_packets
+            assert "2D inference" in window.status_label.text()
+            return
+        assert controller.person_combo.count() == 4
+        assert [controller.person_combo.itemText(i) for i in (2, 3)] == ["Person 1", "Person 2"]
+        assert {obs.region for obs in packet_for_stamp().observations} == {"hand", "body", "face"}
+        assert "Previewing Person 1" in window.status_label.text()
+        assert not packet_for_stamp().reconstructed
+        assert not sent and not landmark_packets and not angle_packets
+        controller.person_combo.setCurrentIndex(controller.person_combo.findData(1))
+        wait_for(lambda: packet_for_stamp() and packet_for_stamp().person == 1, app)
+        controller.tick()
+        assert len(sent) == 1 and sent[0][1]["subject_id"].endswith(":1")
+        assert {obs.region for obs in packet_for_stamp().reconstructed} == {"hand", "body", "face"}
+        assert set(sent[0][0][3]) == {"right"}
+        assert len(landmark_packets) == len(angle_packets) == 1
+        np.testing.assert_array_equal(landmark_packets[0][0], sent[0][0][3]["right"])
+        np.testing.assert_allclose(sent[0][0][2][list(TORSO)], (torso + initial[0])[list(TORSO)], atol=1e-6)
+
+        controller.region_checks["pose"].setChecked(False)
+        wait_for(lambda: packet_for_stamp() and "pose" not in packet_for_stamp().regions, app)
+        controller.tick()
+        assert sent[-1][0][2] is None and set(sent[-1][0][3]) == {"right"}
+        assert sent[-1][1]["subject_id"] == sent[0][1]["subject_id"]
+        assert len(sent) == len(landmark_packets) == len(angle_packets) == 2
+
+        frames = [[(-.12, -.12, 1.5), (.12, .12, 1.5)], [initial[1]]] if interruption == "crossing" else [[initial[1]]]
+        for index, positions in enumerate(frames, start=1):
+            sample[stamp + index * .24] = positions
+            received[0] = stamp + index * .24
+            wait_for(packet_for_stamp, app)
+            controller.tick()
+            assert not packet_for_stamp().reconstructed
+            assert len(sent) == 2
+            assert len(landmark_packets) == len(angle_packets) == 2
+        assert controller.person_combo.itemText(2) == "Person 1"
+        assert controller.person_combo.itemData(2) != 1  # Visible number is recycled, identity is not.
+        assert any({"hands", "face"} <= view.keys() for view in packet_for_stamp().results)
+        assert "Previewing Person 1 · stream paused" in window.status_label.text()
+    finally:
+        controller.stop()
+        window.is_running = False
+        window.close()
+
+
 def test_region_reconstruction_rejects_weak_matches_and_uses_physical_source_ids():
     sources = (2, 7, 4)
     matrices = [np.array([[f, 0., w / 2], [0., f, h / 2], [0., 0., 1.]])
@@ -83,6 +366,61 @@ def test_region_reconstruction_rejects_weak_matches_and_uses_physical_source_ids
     assert reconstruct_regions(observations, sources, (1., 1.01, 1.02), rig) == ()
     rig._enabled_cameras = None
     assert reconstruct_regions(observations, sources, (1., 1.06, 1.12), rig) == ()
+
+
+def test_body_wrist_resolves_disagreeing_hand_labels_before_calibrated_fusion():
+    sources = (1, 2)
+    matrix = np.array([[700., 0., 320.], [0., 700., 240.], [0., 0., 1.]])
+    offsets = (0., -.25)
+    rig = camera_rig(sources, [matrix, matrix], offsets)
+    expected = np.array([.1, -.04, 1.2]) + np.arange(21)[:, None] * [[.001, -.003, .0005]]
+    frames = [np.zeros((480, 640, 3), dtype=np.uint8)] * 2
+    hands, poses = [], []
+    for offset, label in zip(offsets, ("Left", "Right")):
+        projected, _ = cv2.projectPoints(expected, np.zeros(3), np.array([offset, 0., 0.]), matrix, np.zeros(5))
+        uv = projected.reshape(-1, 2) / [640., 480.]
+        points = SimpleNamespace(landmark=[SimpleNamespace(x=x, y=y) for x, y in uv])
+        classifier = SimpleNamespace(classification=[SimpleNamespace(label=label)])
+        hands.append(SimpleNamespace(multi_hand_landmarks=[points], multi_handedness=[classifier]))
+        body = [SimpleNamespace(x=0., y=0., visibility=0.) for _ in range(33)]
+        body[15] = SimpleNamespace(x=.2, y=.8, visibility=1.)
+        body[16] = SimpleNamespace(x=uv[0, 0], y=uv[0, 1], visibility=1.)
+        poses.append(SimpleNamespace(pose_landmarks=SimpleNamespace(landmark=body)))
+
+    stamps = (1., 1.02)
+    without_pose = mediapipe_views(frames, hands, sources, stamps, flip=True)
+    assert reconstruct_regions(without_pose, sources, stamps, rig) == ()
+    observations = mediapipe_views(frames, hands, sources, stamps, flip=True, poses=poses)
+    reconstructed = reconstruct_regions(observations, sources, stamps, rig)
+    assert len(reconstructed) == 1
+    hand = reconstructed[0]
+    assert hand.key == ("mediapipe", "rig", "Right") and hand.units == "m"
+    np.testing.assert_allclose(hand.points, expected, atol=1e-7)
+    assert reconstruct_regions(observations[:1], sources, stamps, rig) == ()
+
+
+def test_body_smoothing_preserves_missing_points_and_resets_after_gaps():
+    key = ("mediapipe", "rig", "body")
+
+    def sample(timestamp, points):
+        points = np.array(points, dtype=float)
+        return LandmarkObservation(key, "Body", "body", "Rig", "m", timestamp, points,
+                                   np.isfinite(points).all(axis=1), key)
+
+    smoother = BodyPoseSmoother()
+    first = sample(1., [[0, 0, 0], [2, 0, 0]])
+    assert smoother.apply((first,))[0] is first
+    next_body = sample(1.03, [[.1, 0, 0], [np.nan] * 3])
+    filtered = smoother.apply((next_body,))[0]
+    assert 0 < filtered.points[0, 0] < .04
+    assert np.isnan(filtered.points[1]).all() and not filtered.valid[1]
+    reacquired = sample(1.06, [[.1, 0, 0], [4, 0, 0]])
+    assert smoother.apply((reacquired,))[0].points[1, 0] == 4.
+    after_gap = sample(1.5, [[.3, 0, 0], [5, 0, 0]])
+    assert smoother.apply((after_gap,))[0] is after_gap
+    smoother.apply(())
+    after_loss = sample(1.53, [[.5, 0, 0], [6, 0, 0]])
+    assert smoother.apply((after_loss,))[0] is after_loss
 
 
 @pytest.fixture
@@ -244,6 +582,10 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
     monkeypatch.setattr(cls, "broadcast_joint_angles", lambda *args, **kwargs: None)
     window = cls()
     controller = window._dashboard_modes
+    assert window.hand_preference == window.hand_pref_combo.currentText() == "Right"
+    window.hand_pref_combo.setCurrentText("Any")
+    rig_packets = []
+    window.broadcaster = SimpleNamespace(send_rig_pose=lambda *args: rig_packets.append(args))
     manager = Manager()
     matrix = np.array([[50., 0., 32.], [0., 50., 24.], [0., 0., 1.]])
     window.tracker = camera_rig(manager.camera_indices, [matrix, matrix], (0., -.1))
@@ -326,6 +668,13 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
             assert window.show_3d_checkbox.isChecked()
             assert "Calibrated 3D active" in window.status_label.text()
             if wanted == ("hands", "pose", "face"):
+                _, _, rig_body, rig_hands = rig_packets[-1]
+                np.testing.assert_allclose(rig_body[0], [-.22, 0., 1.], atol=1e-6)
+                assert "left" in rig_hands
+                window.hand_pref_combo.setCurrentText("Right")
+                controller._broadcast_rig_pose(packet)
+                assert rig_packets[-1][3] == {}
+                window.hand_pref_combo.setCurrentText("Any")
                 assert not window.vis_3d_label.pixmap().isNull()
                 window.interactive_3d_checkbox.setChecked(True)
                 app.processEvents()
@@ -348,6 +697,8 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
                 assert [model for model in models.created if model.mode == "pose"] == pose_models
                 assert ("mediapipe", 7, "body") in panel.observations
                 assert ("mediapipe", 7, "face", 0) in panel.observations
+            if wanted == ("hands", "face"):
+                assert rig_packets[-1][2] is None and set(rig_packets[-1][3]) == {"left"}
             assert window.tracker.cam_mgr is manager and not manager.stopped
         models.fail = True
         checks["face"].setChecked(True)
@@ -392,10 +743,13 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
         app.processEvents()
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
-@pytest.mark.parametrize("size", [(800, 600), (1024, 768), (1366, 768)])
-@pytest.mark.parametrize("zoom", [100, 150])
+@pytest.mark.parametrize("size,zoom", [
+    ((800, 600), 100), ((800, 600), 150), ((1024, 768), 100), ((1024, 768), 150),
+    ((1366, 768), 100), ((1366, 768), 150), ((1280, 720), 125), ((1024, 600), 125),
+])
 def test_three_camera_dashboard_fits_small_screens_and_text_zoom(backend, size, zoom, app, monkeypatch):
     from PyQt5.QtCore import QCoreApplication, QEvent, QPoint
+    from PyQt5.QtWidgets import QPushButton
 
     from handtrack.applications._display import ImagePreview
     module = importlib.import_module("unity_hand_tracking." + backend + "." +
@@ -406,7 +760,8 @@ def test_three_camera_dashboard_fits_small_screens_and_text_zoom(backend, size, 
     # Simulate each logical desktop size without depending on the CI monitor.
     monkeypatch.setattr(module, "fit_window_to_screen", lambda *args, **kwargs: None)
     window = cls(mode="holistic")
-    scroll = getattr(window, "control_scroll_area", None) or window.control_scroll
+    panel = window.control_panel
+    scroll = panel.live_scroll
     grid = getattr(window, "video_widget", None) or window.video_grid
     layout = grid.reset(3)
     window.video_labels = []
@@ -439,15 +794,42 @@ def test_three_camera_dashboard_fits_small_screens_and_text_zoom(backend, size, 
             top_left = label.mapTo(grid, QPoint(0, 0))
             assert grid.rect().contains(top_left)
             assert grid.rect().contains(top_left + QPoint(label.width()-1, label.height()-1))
-        for control in (*checks.values(), window.inference_checkbox, window.text_size_spin,
-                        window.camera_view_combo, window.kalman_save_btn):
+        record_button = window.recording.record_button if backend == "webcam" else window.record_btn
+        assert all(panel.session.isAncestorOf(button) for button in (window.start_btn, record_button))
+        trial = window.recording if backend == "webcam" else window
+        controls = (*checks.values(), window.inference_checkbox, window.model_combo, window.camera_view_combo,
+                    window.show_3d_checkbox, trial.trial_name_edit, trial.record_directory_edit,
+                    *scroll.widget().findChildren(QPushButton))
+        if zoom == 125:
+            assert scroll.verticalScrollBar().maximum() == scroll.horizontalScrollBar().maximum() == 0, (
+                panel.size(), panel.display_width(window.width()), scroll.viewport().size(),
+                scroll.widget().minimumSizeHint(), panel.live_layout.minimumSize())
+            for control in controls:
+                top_left = control.mapTo(scroll.viewport(), QPoint())
+                bottom_right = top_left + control.rect().bottomRight()
+                assert scroll.viewport().rect().contains(top_left)
+                assert scroll.viewport().rect().contains(bottom_right)
+        for control in controls:
             scroll.ensureWidgetVisible(control)
             app.processEvents()
             center = control.mapTo(scroll.viewport(), control.rect().center())
             assert scroll.viewport().rect().contains(center)
+        for section, control in (("Display", window.text_size_spin),
+                                 ("Inference and smoothing", window.kalman_save_btn)):
+            panel.show_settings(section)
+            app.processEvents()
+            panel.settings_scroll.ensureWidgetVisible(control)
+            app.processEvents()
+            center = control.mapTo(panel.settings_scroll.viewport(), control.rect().center())
+            assert panel.settings_scroll.viewport().rect().contains(center)
+            assert record_button.isVisible()
+        panel.show_settings("Diagnostics")
+        app.processEvents()
+        assert not panel.sections["Inference and smoothing"].isChecked()
         details = window._dashboard_modes.details
         required_height = details.heightForWidth(details.width())
         assert 0 < required_height <= details.height()
+        panel.tabs.setCurrentWidget(scroll)
         window.camera_view_combo.setCurrentIndex(1)
         assert grid._fill and all(label._fill for label in window.video_labels)
         # A large 3D preview image must shrink inside the existing window.

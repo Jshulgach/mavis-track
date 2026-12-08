@@ -59,19 +59,19 @@ Where identities cannot be verified, check camera order from the previews.
 ## Record a trial
 
 Open the dashboard with `mavis-track gui --backend webcam`. Use **Choose
-cameras…** to select one or more sources, then **Start selected cameras**.
-In **Recording**, enter a trial name and select a video output folder.
-In **Recording / sync setup…**, choose MJPG or lossless FFV1 and set playback
+cameras…** in **Live** to select one or more sources, then **Start Cameras**.
+In **Live → Trial**, enter a trial name and select a video output folder.
+In **Settings → Recording and sync**, choose MJPG or lossless FFV1 and set playback
 FPS close to the webcam's measured rate.
 
 Use **Start Recording** and **Stop Recording** to save a raw AVI for each
 selected camera, with the source ID and frame timing in `frames.jsonl`.
-Recording runs independently of inference. Stopping the cameras or closing
+Switching between **Live** and **Settings** keeps recording running. Stopping the cameras or closing
 the dashboard finishes the writers first. A trial is marked incomplete
 if any selected camera produced no saved frames.
 
 For a separate trial controller, check **Enable local UDP control** in
-**Recording / sync setup…** and click **Apply UDP settings**.
+**Settings → Recording and sync** and click **Apply UDP settings**.
 Use the same port in the controller (default `5015`).
 See the [localhost camera recording protocol](optitrack-recording.md#local-camera-recording-control).
 For combined trials, see [Nexus network start and stop](vicon-sync.md#start-and-stop-a-named-trial).
@@ -174,10 +174,10 @@ A loaded calibration remains identified as loaded when a per-camera mode pauses
 rig 3D. Hover the notice to see the file path. Mismatch notices report the
 expected/current settings so the calibrated configuration can be restored.
 
-The older `--advanced-hands` flag remains accepted. **Start selected cameras** and
-**Stop all cameras** start/stop the tracking group. **Choose cameras** opens the
+The older `--advanced-hands` flag remains accepted. **Start Cameras** and
+**Stop Cameras** start/stop the tracking group. **Choose cameras…** opens the
 same selection window, first stopping active tracking and then restarting with
-your saved sources. **Exposure / camera settings** adjusts live controls with
+your saved sources. **Exposure…** adjusts live controls with
 geometry locked. **Use for 3D** checkboxes only control reconstruction, and are
 disabled without usable calibration; they do not start or stop USB streams.
 Stop first to change video mode, focus or zoom. Without usable calibration, camera video and per-camera 2D
@@ -185,15 +185,32 @@ tracking remain available and calibrated 3D is disabled.
 
 **Model** selects MediaPipe or optional WiLoR. For MediaPipe, select any
 combination of **Hands**, **Body**, and **Face**. Start cameras and check
-**Enable inference** when ready. Changing the selected regions or disabling
-inference keeps the cameras running, as does clearing all three checkboxes.
-Raw feeds stay visible during model loading and errors. **Show 3D View**
+**Inference** when ready. Changing the selected regions or disabling
+inference keeps the cameras running. Clearing all regions pauses region
+inference; person detection can continue when the Person selector is enabled.
+Raw feeds stay visible during model loading and errors. **Show 3D**
 displays all selected MediaPipe regions together when at least two enabled
-cameras with matching calibration provide agreeing views. Keep one subject in
-view for Body and Face. Use Hands alone for the existing hand angles and
+cameras with matching calibration provide agreeing views. With **Person** off,
+keep one subject in view for Body and Face. Use Hands alone for the existing hand angles and
 landmark streams. Webcam WiLoR provides per-camera hand mesh and joint previews.
 WiLoR needs its
 [separate environment and assets](wilor.md).
+
+### Select a person
+
+In **Live**, set **Person** to **Auto (single)** to lock onto a sole visible
+person, or choose a numbered person when several are visible. Calibrated
+streaming needs agreeing, time-matched views from at least two cameras.
+If the selected person leaves or a crossing makes identity ambiguous,
+streaming pauses until you choose again. **Off (legacy)** preserves independent
+per-camera inference. Cache the pose model with `mavis-track models pose`
+before working offline.
+
+Selected hands use the regular UDP/LSL channels even with Body or Face enabled.
+Matched body/hand batches also use localhost UDP `5011`. See the
+[MyoHand/MyoArm bridge instructions](https://github.com/Jshulgach/mavis-track/blob/main/examples/03_streaming/README.md).
+
+### Single-camera Studio
 
 `mavis-track gui --studio --backend webcam` explicitly opens the single-camera Studio. Its **USB camera
 setup** button stops the current stream before opening setup, then resumes the first

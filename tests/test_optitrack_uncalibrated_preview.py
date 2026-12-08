@@ -165,6 +165,8 @@ def test_gui_preview_renders_without_3d_then_enables_it_after_calibration(monkey
     window=gui.StereoHandTrackerGUI()
     # This test exercises inferred hands and 3D; startup now defaults to camera-only.
     assert not window.inference_checkbox.isChecked()
+    # The calibration transition applies independently of the selected broadcast hand.
+    window.hand_pref_combo.setCurrentText("Any")
     window.inference_checkbox.setChecked(True)
     def wait_for_frames():
         deadline=time.monotonic()+5

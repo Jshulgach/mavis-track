@@ -29,10 +29,11 @@ def main():
                             and not set(source.relative_to(ROOT).parts) & EXCLUDED):
                         archive.write(source, source.relative_to(ROOT))
             if group == "core":
-                source = ROOT / "examples" / "01_basic_tracking" / "mavis_webcam.py"
-                archive.write(source, "mavis_webcam.py")
-                source = ROOT / "examples" / "01_basic_tracking" / "mavis_hand_body.py"
-                archive.write(source, "mavis_hand_body.py")
+                for name in ("mavis_webcam.py", "mavis_hand_body.py"):
+                    archive.write(ROOT / "examples/01_basic_tracking" / name, name)
+                for name in ("mavis_to_myohand.py", "README.md"):
+                    relative = Path("examples/03_streaming") / name
+                    archive.write(ROOT / relative, relative)
                 for source in (ROOT / "src" / "unity_hand_tracking").glob("*_Hand_Listener.cs"):
                     archive.write(source, "unity/" + source.name)
         with zipfile.ZipFile(path) as archive:

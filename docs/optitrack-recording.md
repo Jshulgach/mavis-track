@@ -2,13 +2,13 @@
 
 Launch `mavis-track gui --backend optitrack`. The controls are independent:
 
-1. Leave **Enable Inference** unchecked (the default) before **Start Cameras** for a camera-only session.
+1. In **Live**, leave **Inference** unchecked (the default) before **Start Cameras** for a camera-only session.
    Camera startup then does not initialize MediaPipe detectors or load WiLoR
    weights. Inference can be enabled or disabled while capture continues. An
    already executing native inference call may finish, but its result is discarded
    after the toggle. Disabling inference clears overlays and temporal tracking;
    recording continues. Loaded models remain resident for reuse.
-2. Enter a **Trial** name and choose the video output folder.
+2. In **Live → Trial**, enter a trial name and choose the video output folder.
    **Start Recording** creates a unique timestamped session directory. The
    chosen parent folder stays selected for subsequent trials in the window.
    Each camera records independently at its original
@@ -20,19 +20,20 @@ Launch `mavis-track gui --backend optitrack`. The controls are independent:
 
 **Show Camera Background** controls the background under inference overlays;
 it does not disable inference. Model selection requires stopping cameras.
-**Show Camera Preview** (beside **Enable Inference**) hides or shows the camera
+**Settings → Display → Show Camera Preview** hides or shows the camera
 tiles while cameras and recording continue. Turning it off skips camera overlay
 drawing, display color conversion and Qt image updates. It does not disable
 inference or the separately controlled 3D view, and capture still rasterizes
 frames for recording. The initial preview setting is saved in session metadata;
 changes during recording are logged as `camera_preview_changed` events.
-Set playback FPS, codec, and timing in **Recording / sync setup…**. Check the
-recording health indicator, its tooltip, and the saved logs for errors.
+Set playback FPS, codec, and timing in **Settings → Recording and sync**. You
+can switch between **Live** and **Settings** during a trial. The recording
+button and status stay visible. Open **Details** for full status messages.
 
 ### Local camera recording control
 
 In the OptiTrack or [webcam dashboard](webcams.md#record-a-trial), open
-**Recording / sync setup…**, check **Enable local UDP control**, enter the
+**Settings → Recording and sync**, check **Enable local UDP control**, enter the
 port (default `5015`), and click **Apply UDP settings**. Start cameras and choose
 the video output folder. The listener binds to
 `127.0.0.1` for the current dashboard session. For scripted launches,
@@ -207,9 +208,9 @@ The hardware's synchronization role is described in the official
    starting cameras. For occasional markers, use the internal free-run camera
    preset.
 3. Install the `optitrack` extra (or `pyserial` in the MAVIS environment), then
-   open **Recording / sync setup**, enable **Record TTL edges from USB serial**,
+   open **Settings → Recording and sync**, enable **Record TTL over USB serial**,
    and enter the bridge's port, such as `COM4`. Start a recording and check the
-   TTL count in the setup dialog while firing a test pulse. Fire markers after
+   TTL count in Recording and sync while firing a test pulse. Fire markers after
    both systems are recording and leave enough time for the serial data to
    arrive before stopping.
 4. Match the first lit video frame to the corresponding TTL marker and the

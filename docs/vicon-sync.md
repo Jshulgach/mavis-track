@@ -25,7 +25,7 @@ Flex13 defaults to an exposure of **50 µs (0.05 ms)**. The frame interval at
    using compatible signal levels. Set the Nexus system rate to 50 Hz and assign
    `DV_Normal.gpo` to that output. It sends one cycle per Vicon frame after
    `MXDVStart`. `Duration.gpo` instead uses `StartCapture`.
-2. Start cameras in MAVIS and open **Recording / sync setup…**. Select
+2. Start cameras in MAVIS and open **Settings → Recording and sync**. Select
    **Vicon Nexus — external 50 Hz**, then click **Apply Sync Mode**. The preset
    sets external input, rising-edge trigger, divider 1, zero offset, and 50 FPS
    playback. It retains the configured OptiSync/WiredSync topology. MAVIS
@@ -50,7 +50,8 @@ Official references: [Nexus output configuration](https://help.vicon.com/space/N
 ## Start and stop a named trial
 
 The OptiTrack and webcam dashboards can send optional Nexus network requests
-from **Recording / sync setup…**. Webcam timestamps use host receipt time.
+using **Trigger Nexus over network** in **Settings → Recording and sync**.
+Webcam timestamps use host receipt time.
 
 ### Optional separate controller on the Nexus PC
 

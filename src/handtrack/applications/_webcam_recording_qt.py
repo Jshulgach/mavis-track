@@ -2,11 +2,10 @@
 
 import threading
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QGroupBox,
@@ -16,16 +15,18 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSpinBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from handtrack.applications._capture_control_qt import LocalCaptureSettings
+from handtrack.applications._dashboard_qt import DashboardStatus
 from mavis_track._nexus_remote import NexusRemote
 from mavis_track._trial import trial_directory
 
 
 class WebcamRecordingControls(QGroupBox):
-    def __init__(self, owner):
-        super().__init__("Recording", owner)
+    def __init__(self, owner, controls):
+        super().__init__("Trial", owner)
         self.owner = owner
         self._closing_capture = False
         self._record_stop_thread = None
@@ -36,6 +37,8 @@ class WebcamRecordingControls(QGroupBox):
         self._nexus_error = None
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(7, 15, 7, 6)
+        layout.setSpacing(4)
         self.trial_name_edit = QLineEdit()
         self.trial_name_edit.setPlaceholderText("Trial name")
         layout.addWidget(self.trial_name_edit)
@@ -50,16 +53,12 @@ class WebcamRecordingControls(QGroupBox):
         self.record_button = QPushButton("Start Recording")
         self.record_button.setEnabled(False)
         self.record_button.clicked.connect(self._toggle_recording)
-        layout.addWidget(self.record_button)
-        self.record_status = QLabel("Recording: off")
-        self.record_status.setTextFormat(Qt.PlainText)
-        self.record_status.setWordWrap(True)
-        layout.addWidget(self.record_status)
+        controls.actions.addWidget(self.record_button, 1)
+        self.record_status = DashboardStatus("Recording: off")
 
-        self.sync_dialog = QDialog(self)
-        self.sync_dialog.setWindowTitle("Recording and sync setup")
-        self.sync_dialog.resize(470, 390)
-        settings = QVBoxLayout(self.sync_dialog)
+        self.sync_settings = QWidget(self)
+        settings = QVBoxLayout(self.sync_settings)
+        settings.setContentsMargins(3, 3, 3, 3)
         self.record_fps = QDoubleSpinBox()
         self.record_fps.setRange(1, 1000)
         self.record_fps.setValue(30)
@@ -67,8 +66,9 @@ class WebcamRecordingControls(QGroupBox):
         self.record_fps.setToolTip("AVI playback rate. Actual frame timestamps are saved separately.")
         settings.addWidget(self.record_fps)
         self.record_codec = QComboBox()
-        self.record_codec.addItem("MJPG — smaller, lossy recording", "MJPG")
-        self.record_codec.addItem("FFV1 — lossless decoded frames", "FFV1")
+        self.record_codec.addItem("MJPG — smaller files", "MJPG")
+        self.record_codec.addItem("FFV1 — lossless", "FFV1")
+        self.record_codec.setAccessibleName("Video codec")
         settings.addWidget(self.record_codec)
         timing = QLabel(
             "Webcam timestamps use host receipt time. OptiHub sync presets, exposure pulses "
@@ -76,7 +76,8 @@ class WebcamRecordingControls(QGroupBox):
         )
         timing.setWordWrap(True)
         settings.addWidget(timing)
-        self.nexus_network_checkbox = QCheckBox("Send Nexus start/stop over network (optional)")
+        self.nexus_network_checkbox = QCheckBox("Trigger Nexus over network")
+        self.nexus_network_checkbox.setToolTip("Send optional start/stop requests to Nexus.")
         settings.addWidget(self.nexus_network_checkbox)
         network_row = QHBoxLayout()
         self.nexus_address = QLineEdit("172.26.116.93")
@@ -90,15 +91,8 @@ class WebcamRecordingControls(QGroupBox):
         nexus_help = QLabel("Arm network capture in Nexus first. These requests control trial start/stop.")
         nexus_help.setWordWrap(True)
         settings.addWidget(nexus_help)
-        self.local_udp = LocalCaptureSettings(self, self.sync_dialog)
+        self.local_udp = LocalCaptureSettings(self, self.sync_settings)
         settings.addWidget(self.local_udp)
-        close_button = QPushButton("Close")
-        close_button.clicked.connect(self.sync_dialog.close)
-        settings.addWidget(close_button)
-        self.setup_button = QPushButton("Recording / sync setup…")
-        self.setup_button.clicked.connect(self.sync_dialog.show)
-        layout.addWidget(self.setup_button)
-
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.refresh)
         self._status_timer.start(150)
@@ -225,7 +219,7 @@ class WebcamRecordingControls(QGroupBox):
                       self.record_codec, self.nexus_network_checkbox, self.nexus_address, self.nexus_port):
             field.setEnabled(not busy)
         self.record_button.setEnabled(self.is_running and not finishing)
-        self.record_button.setText("Finishing Recording…" if finishing else
+        self.record_button.setText("Finishing…" if finishing else
                                    "Stop Recording" if recorder is not None else "Start Recording")
         if recorder is not None and not finishing and not self._stop_error:
             state = recorder.status()
@@ -241,6 +235,5 @@ class WebcamRecordingControls(QGroupBox):
             self.record_status.setToolTip(str(recorder.directory))
 
     def close_controls(self):
-        self.sync_dialog.close()
         self._status_timer.stop()
         self.local_udp.shutdown()

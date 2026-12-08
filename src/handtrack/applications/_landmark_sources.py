@@ -1,5 +1,6 @@
 """Coordinate-labelled landmark observations for dashboard analysis only."""
 from dataclasses import dataclass
+from itertools import repeat
 
 import numpy as np
 
@@ -48,6 +49,33 @@ def _hand_label(raw, index, *, flip=False):
     return label if label in ("Left", "Right") else "Unlabelled"
 
 
+def _mediapipe_hands(raw, frame, pose, flip):
+    """Associate a hand with its nearest visible body wrist when unambiguous."""
+    detections = getattr(raw, "multi_hand_landmarks", None)
+    if not detections:
+        return []
+    pose = getattr(getattr(pose, "raw", pose), "pose_landmarks", None)
+    body = list(pose.landmark) if pose is not None else []
+    scale = np.asarray(frame.shape[:2][::-1], dtype=float)
+    wrists = [(label, np.array([body[index].x, body[index].y]) * scale)
+              for label, index in (("Left", 15), ("Right", 16))
+              if index < len(body) and getattr(body[index], "visibility", 0.) >= .5]
+    hands = []
+    for index, points in enumerate(detections):
+        label = _hand_label(raw, index, flip=flip)
+        if wrists and len(points.landmark) == 21:
+            wrist, middle = (np.array([points.landmark[i].x, points.landmark[i].y]) * scale for i in (0, 9))
+            distances = sorted((np.linalg.norm(wrist - target), side) for side, target in wrists
+                               if np.isfinite(target).all())
+            if distances:
+                distance, side = distances[0]
+                threshold = max(6., .65 * np.linalg.norm(wrist - middle))
+                if distance <= threshold and (len(distances) == 1 or distances[1][0] - distance > .3 * threshold):
+                    label = side
+        hands.append((label, points))
+    return hands
+
+
 def _image(key, label, region, points, frame, stamp):
     height, width = frame.shape[:2]
     landmarks = list(points.landmark)
@@ -59,9 +87,10 @@ def _image(key, label, region, points, frame, stamp):
                                "px", stamp, xy, valid, key)
 
 
-def mediapipe_views(frames, results, sources, received_at, *, mode="hands", flip=False):
+def mediapipe_views(frames, results, sources, received_at, *, mode="hands", flip=False, poses=None):
     observations = []
-    for frame, result, source, stamp in zip(frames, results, sources, received_at):
+    pose_views = poses if poses is not None else repeat(None)
+    for frame, result, source, stamp, pose in zip(frames, results, sources, received_at, pose_views):
         if frame is None or result is None:
             continue
         raw = getattr(result, "raw", result)
@@ -70,8 +99,7 @@ def mediapipe_views(frames, results, sources, received_at, *, mode="hands", flip
                 ("Left", getattr(raw, "left_hand_landmarks", None)),
                 ("Right", getattr(raw, "right_hand_landmarks", None))) if points is not None]
         else:
-            hands = [(_hand_label(raw, index, flip=flip), points)
-                     for index, points in enumerate(getattr(raw, "multi_hand_landmarks", None) or [])]
+            hands = _mediapipe_hands(raw, frame, pose, flip)
         for label, points in hands:
             if sum(other == label for other, _ in hands) != 1:
                 continue  # Ambiguous hands must not be differentiated as one trajectory.

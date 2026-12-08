@@ -37,21 +37,19 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
-    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QSplitter,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from handtrack.applications._dashboard_qt import DashboardControls, DashboardStatus
 from handtrack.applications._display import CameraGrid, ImagePreview, configure_high_dpi, fit_window_to_screen, apply_text_font
 
 # Optional: use LSL local_clock for tighter time sync
@@ -197,9 +195,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_port_angles = UDP_PORT_ANGLES
         self.broadcaster = None
         self.lsl_broadcaster = None
-        self._last_angle_log = 0.0
         self.use_lsl_clock = True
-        self.hand_preference = "Any"
+        self.hand_preference = "Right"
         self.remap_selected_hand = True
         # Debug flag for LSL stream info
         self._debug_stream_logged = False
@@ -275,16 +272,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.view_3d_panel.hide()
         self.splitter.addWidget(self.view_3d_panel)
         # Control panel (right side)
-        control_panel = self.create_control_panel()
-        self.control_panel = control_panel
-        self.control_scroll_area = QScrollArea()
-        self.control_scroll_area.setWidget(control_panel)
-        self.control_scroll_area.setWidgetResizable(True)
-        self.control_scroll_area.setMinimumWidth(260)
-        self.control_scroll_area.setStyleSheet(
-            "QScrollArea { border: none; background-color: #2d2d2d; }"
-        )
-        self.splitter.addWidget(self.control_scroll_area)
+        self.control_panel = self.create_control_panel()
+        self.splitter.addWidget(self.control_panel)
         self.splitter.setSizes([850, 0, 360])
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(2, 0)
@@ -328,12 +317,9 @@ class StereoHandTrackerGUI(QMainWindow):
         apply_text_font(self.control_panel, font)
         self.landmark_panel.apply_font(font)
         self.view_3d_panel.setFont(font)
-        self.control_scroll_area.setMinimumWidth(min(280, max(200, self.width()//2)))
         self.control_panel.ensurePolished()
         self.control_panel.layout().activate()
-        preferred = max(self.control_panel.sizeHint().width(),
-                        self.control_panel.minimumSizeHint().width())+48
-        width = min(max(280, preferred), max(280, int(self.width()*.48)))
+        width = self.control_panel.display_width(self.width())
         remaining = max(1, self.splitter.width()-width-12)
         if self.view_3d_panel.isHidden():
             self.splitter.setSizes([remaining, 0, width])
@@ -381,83 +367,40 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def create_control_panel(self):
         """Create the right-side control panel."""
-        panel = QFrame()
-        panel.setStyleSheet("""
-            QFrame { background-color: #2d2d2d; border-radius: 6px; }
-            QLabel { color: #ffffff;  }
-            QGroupBox {
-                color: #ffffff;
-                font-weight: bold;
-
-                border: 1px solid #444;
-                border-radius: 4px;
-                margin-top: 6px;
-                padding-top: 8px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 8px;
-                padding: 0 3px;
-            }
-            QPushButton {
-                background-color: #0078d4;
-                color: white;
-                border: none;
-                padding: 5px 10px;
-                border-radius: 3px;
-                font-weight: bold;
-
-            }
-            QPushButton:hover { background-color: #1084d8; }
-            QPushButton:pressed { background-color: #006abc; }
-            QPushButton:disabled { background-color: #555; color: #888; }
-            QCheckBox { color: #ffffff;  }
-            QSpinBox, QDoubleSpinBox {
-                background-color: #3d3d3d;
-                color: #ffffff;
-                border: 1px solid #555;
-                padding: 2px;
-
-            }
-        """)
-        layout = QVBoxLayout(panel)
-        layout.setSpacing(6)
-        layout.setContentsMargins(8, 8, 8, 8)
-        # ---- Tracking Control + FPS (top for quick access) ----
-        control_group = QGroupBox("Tracking")
-        control_layout = QVBoxLayout(control_group)
-        control_layout.setSpacing(3)
-        self.start_btn = QPushButton("Start selected cameras")
+        panel = DashboardControls()
+        tracking, tracking_layout = panel.group("Tracking")
+        diagnostics, diagnostics_layout = panel.group("Tracking diagnostics")
+        preview, preview_layout = panel.group("Preview")
+        preview_row = QHBoxLayout()
+        preview_layout.addLayout(preview_row)
+        self.start_btn = QPushButton("Start Cameras")
+        self.start_btn.setProperty("primary", True)
+        self.start_btn.setToolTip("Start all selected webcam sources.")
         self.start_btn.clicked.connect(self.toggle_tracking)
-        control_layout.addWidget(self.start_btn)
-        self.inference_checkbox = QCheckBox("Enable inference")
+        panel.actions.addWidget(self.start_btn, 1)
+        self.inference_checkbox = QCheckBox("Inference")
+        self.inference_checkbox.setAccessibleName("Enable inference")
         self.inference_checkbox.setChecked(False)
         self.inference_checkbox.toggled.connect(self._on_inference_toggled)
-        control_layout.addWidget(self.inference_checkbox)
+        model_row = QHBoxLayout()
+        model_row.addWidget(self.inference_checkbox)
+        tracking_layout.addLayout(model_row)
         self.model_combo = QComboBox()
         self.model_combo.addItem("MediaPipe", "mediapipe")
         self.model_combo.addItem("WiLoR", "wilor")
         self.model_combo.setCurrentIndex(1 if self.inference_model == "wilor" else 0)
         self.model_combo.currentIndexChanged.connect(self._on_model_selected)
-        control_layout.addWidget(QLabel("Inference model"))
-        control_layout.addWidget(self.model_combo)
+        self.model_combo.setAccessibleName("Inference model")
+        model_row.addWidget(self.model_combo, 1)
         from handtrack.applications._dashboard_modes import DashboardModes
-        self._dashboard_modes = DashboardModes(self, control_layout, webcam=True)
-        self.status_label = QLabel("Status: Stopped")
-        self.status_label.setWordWrap(True)
-        self.status_label.setTextFormat(Qt.PlainText)
-        self.status_label.setAlignment(Qt.AlignCenter)
-        control_layout.addWidget(self.status_label)
-        self.calibration_label = QLabel(
+        self._dashboard_modes = DashboardModes(self, tracking_layout, diagnostics_layout, webcam=True)
+        self.status_label = DashboardStatus("Status: Stopped")
+        self.calibration_label = DashboardStatus(
             "Saved calibration found; start cameras to verify compatibility."
             if Path(CALIBRATION_FILE).is_file() else
-            "No calibration file at the configured path; 2D camera preview remains available.")
-        self.calibration_label.setWordWrap(True)
-        self.calibration_label.setTextFormat(Qt.PlainText)
-        self.calibration_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            "Calibration missing · 2D only")
         self.calibration_label.setStyleSheet("color: #aaa;")
         self.calibration_label.setToolTip(str(CALIBRATION_FILE))
-        control_layout.addWidget(self.calibration_label)
         status_row = QHBoxLayout()
         status_row.setSpacing(4)
         self.frame_label = QLabel("Frames: 0")
@@ -471,19 +414,17 @@ class StereoHandTrackerGUI(QMainWindow):
         status_row.addWidget(self.frame_label)
         status_row.addWidget(self.hands_label)
         status_row.addWidget(self.tracked_hand_label)
-        control_layout.addLayout(status_row)
+        diagnostics_layout.addLayout(status_row)
         self.fps_label = QLabel("FPS: 0.0")
         self.fps_label.setStyleSheet(
             "color: #00ff00; font-weight: bold; "
         )
         self.fps_label.setAlignment(Qt.AlignCenter)
-        control_layout.addWidget(self.fps_label)
         self.timing_label = QLabel("Capture: 0ms | Detect: 0ms | Tri: 0ms")
         self.timing_label.setStyleSheet("color: #aaa; ")
         self.timing_label.setAlignment(Qt.AlignCenter)
         self.timing_label.setWordWrap(True)
-        control_layout.addWidget(self.timing_label)
-        layout.addWidget(control_group)
+        diagnostics_layout.addWidget(self.timing_label)
         display_group = QGroupBox("Display")
         display_layout = QGridLayout(display_group)
         display_layout.addWidget(QLabel("Text size"), 0, 0)
@@ -494,34 +435,38 @@ class StereoHandTrackerGUI(QMainWindow):
         self.text_size_spin.setValue(100)
         self.text_size_spin.valueChanged.connect(self._queue_display_refresh)
         display_layout.addWidget(self.text_size_spin, 0, 1)
-        display_layout.addWidget(QLabel("Camera view"), 1, 0)
         self.camera_view_combo = QComboBox()
         self.camera_view_combo.addItem("Fit full image", "fit")
-        self.camera_view_combo.addItem("Fill area (crop edges)", "fill")
+        self.camera_view_combo.addItem("Fill (crop)", "fill")
+        self.camera_view_combo.setAccessibleName("Camera view")
         self.camera_view_combo.currentIndexChanged.connect(self._on_camera_view_changed)
-        display_layout.addWidget(self.camera_view_combo, 1, 1)
-        layout.addWidget(display_group)
+        preview_row.addWidget(self.camera_view_combo, 1)
         # ---- Camera Setup group ----
-        camera_group = QGroupBox("Camera Setup")
-        camera_layout = QVBoxLayout(camera_group)
+        camera_group, camera_layout = panel.group("Camera sources")
+        camera_buttons = QHBoxLayout()
+        preview_layout.addLayout(camera_buttons)
         self.camera_info_label = QLabel("Cameras: \u2014")
         self.camera_info_label.setStyleSheet("color: #aaa;")
         self.camera_info_label.setWordWrap(True)
         camera_layout.addWidget(self.camera_info_label)
         self.camera_selection_button = QPushButton("Choose cameras…")
         self.camera_selection_button.clicked.connect(self._choose_webcams)
-        camera_layout.addWidget(self.camera_selection_button)
-        self.webcam_settings_button = QPushButton("Exposure / camera settings…")
+        camera_buttons.addWidget(self.camera_selection_button, 1)
+        self.webcam_settings_button = QPushButton("Exposure…")
+        self.webcam_settings_button.setToolTip("Open exposure and webcam device settings.")
         self.webcam_settings_button.clicked.connect(self._open_webcam_settings)
-        camera_layout.addWidget(self.webcam_settings_button)
+        camera_buttons.addWidget(self.webcam_settings_button, 1)
         self.exposure_grid = QGridLayout()
         self.exposure_grid.addWidget(QLabel("Use for 3D"), 0, 0)
         self.exposure_grid.addWidget(QLabel("Camera source"), 0, 1)
         camera_layout.addLayout(self.exposure_grid)
-        layout.addWidget(camera_group)
+        camera_settings = QPushButton("Camera settings…")
+        camera_settings.setToolTip("Adjust exposure or stop cameras to change the video mode and lens settings.")
+        camera_settings.clicked.connect(self._open_webcam_settings)
+        camera_layout.addWidget(camera_settings)
         from handtrack.applications._webcam_recording_qt import WebcamRecordingControls
-        self.recording = WebcamRecordingControls(self)
-        layout.insertWidget(1, self.recording)
+        self.recording = WebcamRecordingControls(self, panel)
+        panel.add_status(self.status_label, self.fps_label, self.calibration_label, self.recording.record_status)
         # ---- Processing Options ----
         processing_group = QGroupBox("Processing")
         processing_layout = QVBoxLayout(processing_group)
@@ -561,44 +506,43 @@ class StereoHandTrackerGUI(QMainWindow):
         self.raw_video_checkbox = QCheckBox("Show Raw Video")
         self.raw_video_checkbox.setChecked(True)
         self.raw_video_checkbox.toggled.connect(self.on_raw_video_toggled)
-        processing_layout.addWidget(self.raw_video_checkbox)
-        self.show_3d_checkbox = QCheckBox("Show 3D View")
+        display_layout.addWidget(self.raw_video_checkbox, 1, 0, 1, 2)
+        self.show_3d_checkbox = QCheckBox("Show 3D")
         self.show_3d_checkbox.setChecked(False)
         self.show_3d_checkbox.toggled.connect(self.on_show_3d_toggled)
-        processing_layout.addWidget(self.show_3d_checkbox)
+        preview_row.addWidget(self.show_3d_checkbox)
 
         # ---- 3D View Toggles ----
         views_3d_group = QGroupBox("3D Views")
-        views_3d_layout = QHBoxLayout(views_3d_group)
+        views_3d_layout = QGridLayout(views_3d_group)
         views_3d_layout.setContentsMargins(4, 4, 4, 4)
 
         self.cb_3d_top = QCheckBox("Top")
         self.cb_3d_top.setChecked(self.show_3d_top)
         self.cb_3d_top.toggled.connect(lambda c: setattr(self, "show_3d_top", c))
-        views_3d_layout.addWidget(self.cb_3d_top)
+        views_3d_layout.addWidget(self.cb_3d_top, 0, 0)
 
         self.cb_3d_front = QCheckBox("Front")
         self.cb_3d_front.setChecked(self.show_3d_front)
         self.cb_3d_front.toggled.connect(lambda c: setattr(self, "show_3d_front", c))
-        views_3d_layout.addWidget(self.cb_3d_front)
+        views_3d_layout.addWidget(self.cb_3d_front, 0, 1)
 
         self.cb_3d_side = QCheckBox("Side")
         self.cb_3d_side.setChecked(self.show_3d_side)
         self.cb_3d_side.toggled.connect(lambda c: setattr(self, "show_3d_side", c))
-        views_3d_layout.addWidget(self.cb_3d_side)
+        views_3d_layout.addWidget(self.cb_3d_side, 1, 0)
 
         self.cb_3d_iso = QCheckBox("Iso")
         self.cb_3d_iso.setChecked(self.show_3d_iso)
         self.cb_3d_iso.toggled.connect(lambda c: setattr(self, "show_3d_iso", c))
-        views_3d_layout.addWidget(self.cb_3d_iso)
+        views_3d_layout.addWidget(self.cb_3d_iso, 1, 1)
 
         self.interactive_3d_checkbox = QCheckBox("Interactive 3D")
         self.interactive_3d_checkbox.setToolTip("Orbit, pan, and zoom the calibrated workspace in metres.")
         self.interactive_3d_checkbox.toggled.connect(self.view_3d_panel.set_interactive)
         self.interactive_3d_checkbox.toggled.connect(views_3d_group.setDisabled)
-        processing_layout.addWidget(self.interactive_3d_checkbox)
-        processing_layout.addWidget(views_3d_group)
-        layout.addWidget(processing_group)
+        display_layout.addWidget(self.interactive_3d_checkbox, 2, 0, 1, 2)
+        display_layout.addWidget(views_3d_group, 3, 0, 1, 2)
         # ---- Smoothing / Jitter ----
         smooth_group = QGroupBox("Smoothing")
         smooth_layout = QVBoxLayout(smooth_group)
@@ -617,7 +561,9 @@ class StereoHandTrackerGUI(QMainWindow):
         method_row.addWidget(self.smooth_method_combo)
         smooth_layout.addLayout(method_row)
 
-        kalman_grid = QGridLayout()
+        self.kalman_fields = QWidget()
+        kalman_grid = QGridLayout(self.kalman_fields)
+        kalman_grid.setContentsMargins(0, 0, 0, 0)
         kalman_grid.setSpacing(2)
         kalman_grid.addWidget(QLabel("3D Proc"), 0, 0)
         self.k3d_p = QDoubleSpinBox()
@@ -651,9 +597,11 @@ class StereoHandTrackerGUI(QMainWindow):
         self.k1d_m.setValue(self.kalman_1d_measurement_noise)
         self.k1d_m.valueChanged.connect(self.on_kalman_params_changed)
         kalman_grid.addWidget(self.k1d_m, 3, 1)
-        smooth_layout.addLayout(kalman_grid)
+        smooth_layout.addWidget(self.kalman_fields)
 
-        ema_grid = QGridLayout()
+        self.ema_fields = QWidget()
+        ema_grid = QGridLayout(self.ema_fields)
+        ema_grid.setContentsMargins(0, 0, 0, 0)
         ema_grid.setSpacing(2)
         ema_grid.addWidget(QLabel("EMA 3D α"), 0, 0)
         self.ema3d_alpha_spin = QDoubleSpinBox()
@@ -672,7 +620,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.ema1d_alpha_spin.setValue(self.ema_1d_alpha)
         self.ema1d_alpha_spin.valueChanged.connect(self.on_ema_params_changed)
         ema_grid.addWidget(self.ema1d_alpha_spin, 1, 1)
-        smooth_layout.addLayout(ema_grid)
+        smooth_layout.addWidget(self.ema_fields)
         self.jitter_label = QLabel("Jitter: N/A")
         self.jitter_label.setStyleSheet(" color: #aaa;")
         smooth_layout.addWidget(self.jitter_label)
@@ -689,15 +637,14 @@ class StereoHandTrackerGUI(QMainWindow):
         btn_row.addWidget(self.kalman_save_btn)
         smooth_layout.addLayout(btn_row)
         self._set_smoothing_ui_state()
-        layout.addWidget(smooth_group)
         # ---- UDP Broadcasting ----
         udp_group = QGroupBox("UDP Broadcasting")
         udp_layout = QVBoxLayout(udp_group)
-        self.udp_checkbox = QCheckBox("Enable UDP/LSL Broadcasting")
+        self.udp_checkbox = QCheckBox("Broadcast over UDP/LSL")
         self.udp_checkbox.setChecked(True)  # Auto-enable on startup
         self.udp_checkbox.toggled.connect(self.on_udp_toggled)
         udp_layout.addWidget(self.udp_checkbox)
-        self.lsl_clock_checkbox = QCheckBox("Use LSL clock (tighter sync)")
+        self.lsl_clock_checkbox = QCheckBox("Use LSL clock")
         self.lsl_clock_checkbox.setChecked(True)
         self.lsl_clock_checkbox.toggled.connect(self.on_lsl_clock_toggled)
         self.lsl_clock_checkbox.setEnabled(HAS_LSL_CLOCK)
@@ -705,12 +652,17 @@ class StereoHandTrackerGUI(QMainWindow):
         hand_pref_row = QHBoxLayout()
         hand_pref_label = QLabel("Broadcast Hand")
         self.hand_pref_combo = QComboBox()
-        self.hand_pref_combo.addItems(["Any", "Left", "Right"])
+        from handtrack.applications._dashboard_modes import SINGLE_HAND_AS_RIGHT
+
+        self.hand_pref_combo.addItems(["Any", "Left", "Right", SINGLE_HAND_AS_RIGHT])
+        self.hand_pref_combo.setToolTip("Use Single hand as Right when showing your right hand by itself. "
+                                        "It sends one calibrated hand as Right regardless of the detected label.")
+        self.hand_pref_combo.setCurrentText(self.hand_preference)
         self.hand_pref_combo.currentTextChanged.connect(self.on_hand_pref_changed)
         hand_pref_row.addWidget(hand_pref_label)
         hand_pref_row.addWidget(self.hand_pref_combo)
         udp_layout.addLayout(hand_pref_row)
-        self.remap_checkbox = QCheckBox("Remap selected hand to slot 0")
+        self.remap_checkbox = QCheckBox("Remap hand to slot 0")
         self.remap_checkbox.setChecked(True)
         self.remap_checkbox.toggled.connect(self.on_remap_toggled)
         udp_layout.addWidget(self.remap_checkbox)
@@ -726,13 +678,14 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_status = QLabel("Broadcasting: Disabled")
         self.udp_status.setStyleSheet("color: #888;")
         udp_layout.addWidget(self.udp_status)
-        layout.addWidget(udp_group)
-        # Instructions
-        instructions = QLabel("Press ESC to quit")
-        instructions.setStyleSheet("color: #666; ")
-        instructions.setAlignment(Qt.AlignCenter)
-        layout.addWidget(instructions)
-        layout.addStretch()
+        for group in (tracking, preview, self.recording):
+            panel.live_layout.addWidget(group)
+        panel.add_section("Cameras and calibration", camera_group)
+        panel.add_section("Inference and smoothing", processing_group, smooth_group)
+        panel.add_section("Recording and sync", self.recording.sync_settings)
+        panel.add_section("Streaming", udp_group)
+        panel.add_section("Display", display_group)
+        panel.add_section("Diagnostics", diagnostics)
         return panel
 
     def setup_timer(self):
@@ -830,10 +783,8 @@ class StereoHandTrackerGUI(QMainWindow):
     # ------------------------------------------------------------------ #
     def _set_smoothing_ui_state(self):
         is_kalman = self.smoothing_method == "kalman"
-        for widget in (self.k3d_p, self.k3d_m, self.k1d_p, self.k1d_m):
-            widget.setEnabled(is_kalman)
-        for widget in (self.ema3d_alpha_spin, self.ema1d_alpha_spin):
-            widget.setEnabled(not is_kalman)
+        self.kalman_fields.setVisible(is_kalman)
+        self.ema_fields.setVisible(not is_kalman)
 
     def on_smoothing_method_changed(self, _index):
         self.smoothing_method = self.smooth_method_combo.currentData()
@@ -1223,7 +1174,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.reset_kalman_filters()
             # Update UI
             self.is_running = True
-            self.start_btn.setText("Stop all cameras")
+            self.start_btn.setText("Stop Cameras")
             self.start_btn.setStyleSheet("background-color: #d43333;")
             self.status_label.setText(getattr(self.tracker, "calibration_status", "Running"))
             available = getattr(self.tracker, "calibration_available", True)
@@ -1264,7 +1215,7 @@ class StereoHandTrackerGUI(QMainWindow):
         for label in self.video_labels:
             label.clear()
             label.setText("Camera stopped")
-        self.start_btn.setText("Start selected cameras")
+        self.start_btn.setText("Start Cameras")
         self.start_btn.setStyleSheet("")
         self.status_label.setText("Status: Stopped")
         self.status_label.setStyleSheet("color: #ffffff;")
@@ -1307,8 +1258,6 @@ class StereoHandTrackerGUI(QMainWindow):
             filtered_hands = []
             tracked_label = "None"
 
-            all_best_cams = set()
-
             for hand_idx, (
                 landmarks_3d,
                 best_cams,
@@ -1316,8 +1265,6 @@ class StereoHandTrackerGUI(QMainWindow):
                 reproj_errs,
                 n_cams_per_lm,
             ) in enumerate(triangulated_hands_data):
-                all_best_cams.update(best_cams)
-                # landmarks_3d = enforce_pip_constraints(landmarks_3d)
                 if self.apply_kalman and hand_idx < len(self.kalman_filters):
                     filtered_landmarks = np.array(
                         [
@@ -1339,18 +1286,14 @@ class StereoHandTrackerGUI(QMainWindow):
                     if hand_idx < len(handedness_labels)
                     else "Unknown"
                 )
-                if not self._hand_matches_preference(hand_label):
+                hand_label = self._dashboard_modes.broadcast_hand_label(hand_label, num_hands)
+                if hand_label is None:
                     continue
                 frame_landmarks.append(landmarks_array)
                 if tracked_label == "None":
                     tracked_label = hand_label
-                joint_angles = finger_bend_angles(landmarks_array)
+                joint_angles = finger_bend_angles(landmarks_array, log=False)
 
-                # # -- Trying to do splay angles --#
-                # splay_angles = finger_splay_angles(landmarks_array)
-                # joint_angles.update(splay_angles)
-
-                # # -- Comment if unecessary or bad lol --#
                 if self.apply_kalman and hand_idx < len(self.angle_kalman_filters):
                     filtered_angles = {}
                     for angle_name, angle_value in joint_angles.items():
@@ -1358,19 +1301,8 @@ class StereoHandTrackerGUI(QMainWindow):
                             hand_idx
                         ][angle_name].update(angle_value)
                     joint_angles = filtered_angles
-                nan_count = 0
-                for k, v in list(joint_angles.items()):
-                    if not np.isfinite(v):
-                        nan_count += 1
-                        joint_angles[k] = np.nan
-                now = time.time()
-                if hand_idx == 0 and now - self._last_angle_log > 2.0:
-                    self._last_angle_log = now
-                    # print(
-                    #     f"\n[Angles] nan={nan_count} "
-                    #     f"index=[{joint_angles['index_mcp']:.1f}, {joint_angles['index_pip']:.1f}, {joint_angles['index_dip']:.1f}] "
-                    #     f"thumb=[{joint_angles['thumb_cmc_mcp']:.1f}, {joint_angles['thumb_ip']:.1f}]"
-                    # )
+                joint_angles = {name: value if np.isfinite(value) else np.nan
+                                for name, value in joint_angles.items()}
                 out_index = 0 if self.remap_selected_hand else selected_idx
                 hand_angle_packets.append(
                     {
@@ -1380,26 +1312,20 @@ class StereoHandTrackerGUI(QMainWindow):
                     }
                 )
                 selected_idx += 1
-                if hand_idx == 0:
-                    print(
-                        f"\rFrame {self.frame_count} [3D Triangulated] - "
-                        f"Thumb CMC-MCP: {joint_angles['thumb_cmc_mcp']:.2f}\u00b0, "
-                        f"Thumb IP: {joint_angles['thumb_ip']:.2f}\u00b0 | ",
-                        end="",
-                        flush=True,
-                    )
             # Analysis uses the same estimates and matching source receipt times.
             masks = [(np.asarray(data[4]) >= 2) & np.isfinite(data[3])
                      for data in triangulated_hands_data]
-            self._landmarks.legacy(
+            capture_stamp = getattr(self._proc_thread, "result_timestamp", None)
+            reconstructed = self._landmarks.legacy(
                 frames, all_results, filtered_hands, handedness_labels[:len(filtered_hands)], masks,
                 getattr(self.tracker, "camera_ids", range(len(frames))),
                 getattr(self._proc_thread, "result_received_at", ()),
-                getattr(self._proc_thread, "result_timestamp", None))
+                capture_stamp)
             # Broadcast
             if self.udp_enabled or self.lsl_broadcaster:
                 self.broadcast_landmarks(frame_landmarks, num_hands)
                 self.broadcast_joint_angles(hand_angle_packets)
+                self._dashboard_modes.publish_calibrated_pose(reconstructed, capture_stamp)
             # Display frames
             for idx, (frame, results) in enumerate(zip(frames, all_results)):
                 if self.analysis_tabs.currentIndex() != 0:
@@ -1409,11 +1335,6 @@ class StereoHandTrackerGUI(QMainWindow):
                 display_frame = frame.copy()
                 if not self.show_raw_video:
                     display_frame[:] = 0
-
-                # If the camera is upside down, rotate the frame 180 degrees permanently
-                # so it looks right-side up in the GUI.
-                # if idx in UPSIDE_DOWN_CAMERAS:
-                #     display_frame = cv2.rotate(display_frame, cv2.ROTATE_180)
 
                 # Draw per-finger coloured skeleton on 2D camera view
                 if results and results.multi_hand_landmarks:
