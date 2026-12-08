@@ -221,7 +221,8 @@ python hand-arm-tracker.py
 - Serial communication with Pico controller
 
 ### `virtual_hand/`
-Render virtual 3D hand models driven by tracked landmarks.
+Historical slider-driven MANO model experiments. Set `MANO_MODEL_DIR` to
+licensed model assets outside the checkout; see [setup](04_advanced_applications/virtual_hand/README.md).
 
 ```bash
 cd 04_advanced_applications/virtual_hand
@@ -231,7 +232,7 @@ python hand_gui.py
 **Features:**
 - OpenGL 3D hand rendering
 - MANO hand model support
-- Real-time pose estimation
+- Manual pose exploration
 
 ---
 
@@ -310,7 +311,7 @@ See [`README.md`](Joint_Kinematics_from_EMG/README.md) and [`PACKAGE_COMPARISON.
 
 ### 1. Install Dependencies
 ```bash
-cd Hand-Landmark-Tracker
+cd mavis-track
 pip install -e .
 pip install pylsl  # For LSL streaming examples
 ```
@@ -411,7 +412,7 @@ python -c "from pylsl import resolve_streams; print(resolve_streams())"
 **Import errors:**
 ```bash
 # Reinstall package
-cd Hand-Landmark-Tracker
+cd mavis-track
 pip install -e .
 ```
 

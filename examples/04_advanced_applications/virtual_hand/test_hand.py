@@ -1,3 +1,4 @@
+import os
 import torch
 from manopth.manolayer import ManoLayer
 from manopth import demo
@@ -6,7 +7,9 @@ batch_size = 10
 # Select number of principal components for pose space
 ncomps = 6
 
-model_path = r"C:\Users\HP\Documents\Github\Hand-Landmark-Tracker\manopth\mano\models"
+model_path = os.environ.get("MANO_MODEL_DIR")
+if not model_path:
+    raise SystemExit("Set MANO_MODEL_DIR to your licensed MANO model directory outside the checkout.")
 # Initialize MANO layer
 mano_layer = ManoLayer(mano_root=model_path, use_pca=True, ncomps=ncomps)
 

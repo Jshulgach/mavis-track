@@ -9,7 +9,7 @@ CI runs automatically for pull requests and pushes to `main`, with one matrix
 per PR update. Manual CI can select a platform/Python version for investigation;
 the reusable validation used by publishing always runs the complete matrix.
 
-1. Review the implementation and the follow-up evidence in `AUDIT.md`.
+1. Review the implementation, tests, and validation evidence for the release.
 2. Run the complete CI matrix: Windows, Linux, Intel Mac, Apple Silicon Mac,
    Python 3.10–3.12. Each job builds a wheel, installs the base package,
    runs the outside-checkout consumer smoke, and tests desktop extras.

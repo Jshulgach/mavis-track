@@ -1,3 +1,4 @@
+import os
 import sys
 import torch
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QLabel, QSlider
@@ -5,15 +6,9 @@ from PyQt5.QtCore import Qt
 from manopth.manolayer import ManoLayer
 from manopth import demo
 
-model_path = r"C:\Users\HP\Documents\Github\Hand-Landmark-Tracker\manopth\mano\models"
-
-# FINGER_INDICES = {
-#     "thumb": 3,
-#     "index": 12,
-#     "middle": 21,
-#     "ring": 30,
-#     "pinky": 39
-# }
+model_path = os.environ.get("MANO_MODEL_DIR")
+if not model_path:
+    raise SystemExit("Set MANO_MODEL_DIR to your licensed MANO model directory outside the checkout.")
 
 FINGER_INDICES = {
     "thumb": 0,
@@ -30,7 +25,6 @@ class HandPoseGUI(QWidget):
         self.layout = QVBoxLayout()
 
         self.mano_layer = ManoLayer(mano_root=model_path, use_pca=False, flat_hand_mean=True)
-        #self.mano_layer = ManoLayer(mano_root=model_path, use_pca=False)
         self.pose = torch.zeros(1, 39)
         self.shape = torch.zeros(1, 10)
 

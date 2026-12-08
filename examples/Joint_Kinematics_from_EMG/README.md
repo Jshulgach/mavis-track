@@ -365,7 +365,7 @@ from handtrack.ml import EMGRegressor
 
 **ImportError: No module named 'handtrack'**
 ```bash
-cd Hand-Landmark-Tracker
+cd mavis-track
 pip install -e .
 ```
 

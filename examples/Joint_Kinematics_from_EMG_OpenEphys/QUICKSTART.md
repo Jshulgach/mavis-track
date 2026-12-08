@@ -21,9 +21,14 @@ The data collection GUI lives in the `python-open-ephys` repository for easier a
 
 3. **Start Hand Tracking:**
    ```bash
-   cd Hand-Landmark-Tracker/stereo_hand_tracking
-   python stereo_handtrack.py --lsl-broadcast
+   cd mavis-track
+   mavis-track gui --backend webcam
    ```
+
+   In **Live**, start cameras and enable **Inference** and **Hands**. Check
+   **Broadcast over UDP/LSL** under **Settings → Streaming**. Calibrated 3D
+   output requires compatible rig calibration and the hand visible in at least
+   two cameras; per-camera preview alone does not produce rig landmarks.
 
 4. **Launch Session GUI:**
    ```bash
@@ -47,7 +52,7 @@ After collecting data with the GUI, use these scripts to train the regression mo
 
 6. **Train:**
    ```bash
-   cd Hand-Landmark-Tracker/examples/Joint_Kinematics_from_EMG_OpenEphys
+   cd mavis-track/examples/Joint_Kinematics_from_EMG_OpenEphys
    
    # If you used the GUI, data is already in NPZ format
    # Otherwise, create dataset from .oebin files:
@@ -71,7 +76,7 @@ After collecting data with the GUI, use these scripts to train the regression mo
 
 ### Step 1: Install Dependencies
 ```bash
-cd Hand-Landmark-Tracker
+cd mavis-track
 pip install -e .
 pip install --index-url https://test.pypi.org/simple/ --no-deps python-oephys
 pip install torch numpy scipy pyyaml pylsl
@@ -208,4 +213,4 @@ python oephys_create_dataset.py \
 - **Documentation:** See [README.md](README.md)
 - **Original pipeline:** See `../Joint_Kinematics_from_EMG/`
 - **Open Ephys issues:** https://github.com/Neuro-Mechatronics-Interfaces/python-open-ephys
-- **Hand tracking issues:** https://github.com/Neuro-Mechatronics-Interfaces/Hand-Landmark-Tracker
+- **Hand tracking issues:** https://github.com/Jshulgach/mavis-track

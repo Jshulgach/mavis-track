@@ -148,7 +148,7 @@ model_filename=emg_regressor.pth
 
 ### Option 1: Keep As-Is (Recommended)
 ```
-Hand-Landmark-Tracker/
+mavis-track/
 └── examples/
     └── Joint_Kinematics_from_EMG/  ← Keep here (regression)
         └── README.md               ← Add comprehensive docs
@@ -238,7 +238,7 @@ nml-emg-ml/                        ← New unified package
    ## Related Examples
    
    For **continuous joint angle prediction** (regression), see:
-   - Hand-Landmark-Tracker/examples/Joint_Kinematics_from_EMG/
+   - mavis-track/examples/Joint_Kinematics_from_EMG/
    
    This example focuses on **discrete gesture classification**.
    ```

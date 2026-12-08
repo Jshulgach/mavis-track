@@ -334,4 +334,4 @@ The **preprocessing**, **feature extraction**, and **model architecture** remain
 - **python-intan**: https://github.com/Neuro-Mechatronics-Interfaces/python-intan
 - **python-open-ephys**: https://github.com/Neuro-Mechatronics-Interfaces/python-open-ephys
 - **MindRove-EMG**: https://github.com/Neuro-Mechatronics-Interfaces/MindRove-EMG
-- **Hand-Landmark-Tracker**: https://github.com/Neuro-Mechatronics-Interfaces/Hand-Landmark-Tracker
+- **Hand-Landmark-Tracker**: https://github.com/Jshulgach/mavis-track

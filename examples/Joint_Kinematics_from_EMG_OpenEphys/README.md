@@ -1,6 +1,6 @@
 # EMG-to-Joint-Angles Regression with Open Ephys Data
 
-This example demonstrates how to predict continuous hand joint angles from EMG signals using **Open Ephys** as the data source, integrating `python-open-ephys` with the `Hand-Landmark-Tracker` kinematic decoding pipeline.
+This example demonstrates how to predict continuous hand joint angles from EMG signals using **Open Ephys** as the data source, integrating `python-open-ephys` with the `mavis-track` kinematic decoding pipeline.
 
 ## Overview
 
@@ -32,7 +32,7 @@ python new_session_gui.py
 # 4. Collect data via GUI (see that repo's README for details)
 
 # 5. Train model using scripts in this repository
-cd Hand-Landmark-Tracker/examples/Joint_Kinematics_from_EMG
+cd mavis-track/examples/Joint_Kinematics_from_EMG
 python train_model.py --root_dir /path/to/data --label MySession
 ```
 
@@ -81,8 +81,8 @@ client = ZMQClient(host_ip='127.0.0.1', data_port='5556')
 
 ### Prerequisites
 ```bash
-# 1. Install Hand-Landmark-Tracker
-cd Hand-Landmark-Tracker
+# 1. Install MAVIS
+cd mavis-track
 pip install -e .
 
 # 2. Install python-open-ephys
@@ -499,7 +499,7 @@ python oephys_create_dataset.py --channels 0 1 2 3  # Specify active channels
 
 ## References
 
-- **Hand-Landmark-Tracker:** https://github.com/Neuro-Mechatronics-Interfaces/Hand-Landmark-Tracker
+- **MAVIS:** https://github.com/Jshulgach/mavis-track
 - **python-open-ephys:** https://github.com/Neuro-Mechatronics-Interfaces/python-open-ephys
 - **Open Ephys GUI:** https://open-ephys.org/gui
 - **Original EMG-Joint-Angles Pipeline:** `../Joint_Kinematics_from_EMG/`
@@ -511,10 +511,10 @@ python oephys_create_dataset.py --channels 0 1 2 3  # Specify active channels
 For issues specific to:
 - **Open Ephys integration:** See `python-open-ephys` repository
 - **Model training/architecture:** See original `Joint_Kinematics_from_EMG/` example
-- **Hand tracking:** See `Hand-Landmark-Tracker` main repository
+- **Hand tracking:** See `mavis-track` main repository
 
 ---
 
 ## License
 
-Same as parent repository (Hand-Landmark-Tracker).
+Same as parent repository (MAVIS).
