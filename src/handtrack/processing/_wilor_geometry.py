@@ -1,11 +1,10 @@
 """Calibrated WiLoR joint triangulation and similarity placement of a MANO mesh."""
-from dataclasses import dataclass
-import itertools
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
 
-from ._calibration_solver import _triangulate_dlt
+from ._triangulation import triangulate_consensus
 
 
 @dataclass(frozen=True)
@@ -19,6 +18,8 @@ class CalibratedWiLoRHand:
     joint_reprojection_rms_px: float
     mesh_fit_rms_mm: float
     mesh_scale: float
+    joint_errors_px: np.ndarray
+    joint_camera_counts: np.ndarray
 
 
 def _owned(array):
@@ -41,6 +42,47 @@ def _similarity(source, target):
         raise ValueError('Mesh scale is inconsistent with triangulation')
     translation = target.mean(axis=0) - scale * source.mean(axis=0) @ rotation.T
     return scale, rotation, translation
+
+
+class WiLoRLandmarkSmoother:
+    """Apply the hand landmark filters once per batch and refit the mesh."""
+
+    def __init__(self, landmark_factory):
+        self.landmark_factory = landmark_factory
+        self.filters = {}
+        self.timestamp = None
+
+    def update(self, hands, timestamp):
+        if self.timestamp is not None and timestamp <= self.timestamp:
+            self.filters.clear()
+        self.timestamp = timestamp
+        active = {}
+        filtered = []
+        for hand in hands:
+            observed = hand.triangulated_joints
+            filters = self.filters.get(hand.handedness)
+            if filters is None:
+                filters = [self.landmark_factory() for _ in observed]
+            active[hand.handedness] = filters
+            valid = np.isfinite(observed).all(axis=1)
+            smoothed = np.array([
+                smoother.update(point if valid[index] else None,
+                                reprojection_error=hand.joint_errors_px[index],
+                                num_cameras=hand.joint_camera_counts[index])
+                for index, (smoother, point) in enumerate(zip(filters, observed))
+            ])
+            try:
+                scale, rotation, _ = _similarity(hand.joints[valid], smoothed[valid])
+            except (ValueError, np.linalg.LinAlgError):
+                filtered.append(hand)
+                continue
+            translation = smoothed[0] - scale * hand.joints[0] @ rotation.T
+            joints = scale * hand.joints @ rotation.T + translation
+            vertices = scale * hand.vertices @ rotation.T + translation
+            joints[valid] = smoothed[valid]
+            filtered.append(replace(hand, joints=_owned(joints), vertices=_owned(vertices)))
+        self.filters = active
+        return tuple(filtered)
 
 
 def reconstruct_wilor(results, received_at, calibration, *, enabled=None,
@@ -77,52 +119,25 @@ def reconstruct_wilor(results, received_at, calibration, *, enabled=None,
                     hands[camera] = hand
         if ambiguous or len(hands) < 2:
             continue
-        pixels = {c: cv2.undistortPoints(
-            h.image_landmarks.astype(np.float64).reshape(-1, 1, 2), matrices[c], distortions[c],
-            P=matrices[c]).reshape(21, 2) for c, h in hands.items()}
-        measured = np.full((21, 3), np.nan)
-        errors = []
-        contributing = set()
-
-        def reprojection(point, camera, joint):
-            if (rotations[camera] @ point + translations[camera].reshape(3))[2] <= 0:
-                return float('inf')
-            rvec, _ = cv2.Rodrigues(rotations[camera])
-            projected, _ = cv2.projectPoints(point.reshape(1, 3), rvec, translations[camera],
-                                              matrices[camera], distortions[camera])
-            return float(np.linalg.norm(projected.reshape(2) - hands[camera].image_landmarks[joint]))
-
-        for joint in range(21):
-            best = None
-            for a, b in itertools.combinations(hands, 2):
-                rays = [rotations[c].T @ np.linalg.solve(matrices[c], np.r_[pixels[c][joint], 1.])
-                        for c in (a, b)]
-                cosine = abs(np.dot(*rays) / (np.linalg.norm(rays[0])*np.linalg.norm(rays[1])))
-                if cosine > np.cos(np.deg2rad(2.)):
-                    continue
-                point = _triangulate_dlt([pixels[c][joint] for c in (a, b)],
-                                         [projections[c] for c in (a, b)])
-                if point is None or not np.isfinite(point).all():
-                    continue
-                residuals = {c: reprojection(point, c, joint) for c in hands}
-                inliers = [c for c, error in residuals.items() if error <= max_reprojection_px]
-                if len(inliers) < 2:
-                    continue
-                rank = (len(inliers), -np.mean([residuals[c] for c in inliers]))
-                if best is None or rank > best[0]:
-                    best = rank, inliers
-            if best is None:
-                continue
-            inliers = best[1]
-            point = _triangulate_dlt([pixels[c][joint] for c in inliers], [projections[c] for c in inliers])
-            if point is None or not np.isfinite(point).all():
-                continue
-            residuals = [reprojection(point, c, joint) for c in inliers]
-            if max(residuals) > max_reprojection_px:
-                continue
-            measured[joint] = point
-            errors.extend(residuals)
-            contributing.update(inliers)
+        cameras = list(hands)
+        pixels, rays = [], []
+        for c in cameras:
+            xy = cv2.undistortPoints(
+                hands[c].image_landmarks.astype(np.float64).reshape(-1, 1, 2),
+                matrices[c], distortions[c]).reshape(21, 2)
+            directions = np.column_stack((xy, np.ones(len(xy))))
+            homogeneous = directions @ matrices[c].T
+            pixels.append(homogeneous[:, :2] / homogeneous[:, 2:3])
+            world_rays = directions @ rotations[c]
+            rays.append(world_rays / np.linalg.norm(world_rays, axis=1, keepdims=True))
+        pixels = np.asarray(pixels)
+        measured, errors = triangulate_consensus(
+            pixels, np.isfinite(pixels).all(axis=2), np.asarray(projections)[cameras],
+            np.asarray(rays), max_reprojection_px)
+        inliers = np.isfinite(errors)
+        contributing = {camera for camera, used in zip(cameras, inliers.any(axis=1)) if used}
+        counts = inliers.sum(axis=0)
+        mean_errors = np.where(inliers, errors, 0.).sum(axis=0) / np.maximum(counts, 1)
         accepted = np.isfinite(measured).all(axis=1)
         if accepted.sum() < 12 or not accepted[[0, 5, 9, 17]].all():
             continue
@@ -150,5 +165,6 @@ def reconstruct_wilor(results, received_at, calibration, *, enabled=None,
         fit, camera, scale, joints, vertices = min(fits, key=lambda item: item[0])
         reconstructed.append(CalibratedWiLoRHand(
             label, _owned(joints), _owned(vertices), _owned(measured), tuple(sorted(contributing)),
-            camera, float(np.sqrt(np.mean(np.square(errors)))), fit*1000., float(scale)))
+            camera, float(np.sqrt(np.mean(np.square(errors[inliers])))), fit*1000., float(scale),
+            _owned(mean_errors), _owned(counts)))
     return tuple(reconstructed)

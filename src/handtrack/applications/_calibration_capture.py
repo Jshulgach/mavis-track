@@ -290,8 +290,11 @@ def run_capture(module):
             else:
                 rotations, translations = [np.eye(3)], [np.zeros((3, 1))]
             captures = sum(map(len, session.intrinsic_corners)) + len(session.alignment_corners[0])
-            module.save_calibration(count, image_size, captures, matrices, dists, rotations, translations)
+            destination = module.save_calibration(count, image_size, captures, matrices, dists, rotations, translations)
             print(f'Calibration complete. Observations saved: {path}')
+            if count >= 2 and hasattr(preview, "offer_workspace_origin"):
+                preview.offer_workspace_origin(destination or module.CALIBRATION_FILE,
+                                               (matrices, dists, rotations, translations), module, detected)
     except CalibrationQualityError:
         if path is not None:
             print(f"Observation checkpoint preserved: {path}")

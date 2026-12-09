@@ -1,4 +1,4 @@
-"""Interactive view of calibrated landmarks in the camera-0 coordinate frame."""
+"""Interactive metric view of calibrated landmarks."""
 
 import math
 from functools import lru_cache
@@ -52,14 +52,23 @@ class MetricScene(QWidget):
         self._drag_position = None
         self._cursor_position = None
         self._drag_button = Qt.NoButton
+        self.workspace = None
         self._fit_on_first_data = True
         self._restore_camera()
 
     def _restore_camera(self):
-        self.center = np.array([0., 0., .6])
+        self.center = np.zeros(3) if self.workspace is not None else np.array([0., 0., .6])
         self.span = .9
         self.yaw = -.55
         self.pitch = .38
+
+    def set_workspace(self, workspace):
+        if workspace is self.workspace:
+            return
+        self.workspace = workspace
+        self.clear_scene()
+        self.reset_view()
+        self._fit_on_first_data = workspace is None
 
     def reset_view(self):
         self._restore_camera()
@@ -85,6 +94,8 @@ class MetricScene(QWidget):
             # The legacy hands tracker uses zero vectors for missing joints.
             visible &= np.any(data != 0., axis=1)
         if visible.any():
+            if self.workspace is not None:
+                data = self.workspace.transform(data)
             self._objects.append((data, visible, _connections(region),
                                   color or LANDMARK_COLORS[region], pick))
 
@@ -98,6 +109,8 @@ class MetricScene(QWidget):
                 self._faces = faces
             for mesh in meshes:
                 points = np.asarray(mesh, dtype=float)
+                if self.workspace is not None:
+                    points = self.workspace.transform(points)
                 self._objects.append((points, np.isfinite(points).all(axis=1),
                                       self._mesh_links, "#4f7f77", False))
         if regions is not None:
@@ -127,13 +140,16 @@ class MetricScene(QWidget):
     def _basis(self):
         sine, cosine = math.sin(self.yaw), math.cos(self.yaw)
         tilt = math.sin(self.pitch)
-        return np.array([[cosine, 0., -sine], [sine * tilt, -math.cos(self.pitch), cosine * tilt]])
+        basis = np.array([[cosine, 0., -sine], [sine * tilt, -math.cos(self.pitch), cosine * tilt]])
+        if self.workspace is not None:
+            basis = basis[:, [0, 2, 1]] * [1., 1., -1.]
+        return basis
 
     def _scale(self):
         return max(1, min(self.width(), self.height())) / (2. * self.span)
 
     def project(self, points):
-        """Convert unmodified rig coordinates in metres to viewport pixels."""
+        """Convert active-frame coordinates in metres to viewport pixels."""
         xy = (np.asarray(points) - self.center) @ self._basis().T
         return xy * [self._scale(), -self._scale()] + [self.width() / 2., self.height() / 2.]
 
@@ -141,18 +157,61 @@ class MetricScene(QWidget):
         painter.setPen(QPen(QColor(color), width))
         painter.drawLines([QLineF(*start, *end) for start, end in points])
 
+    def _draw_axis_ticks(self, painter, step, low, high):
+        metrics = painter.fontMetrics()
+        viewport = QRectF(self.rect()).adjusted(5., 2 * metrics.height() + 8., -5., -5.)
+        occupied = [QRectF(6., self.height() - 74., 60., 68.)]
+        for axis, (name, color) in enumerate(zip("XYZ", AXIS_COLORS)):
+            direction = self._basis()[:, axis] * [1., -1.]
+            length = np.linalg.norm(direction)
+            if length * self._scale() * step < 10.:
+                continue
+            normal = np.array([-direction[1], direction[0]]) / length
+            if normal[1] < 0:
+                normal *= -1
+            first, last = round(low[axis] / step), round(high[axis] / step)
+            for tick in range(first, last + 1):
+                if tick == 0:
+                    continue
+                point = np.zeros(3)
+                point[axis] = tick * step
+                pixel = self.project(point)
+                if not viewport.contains(QPointF(*pixel)):
+                    continue
+                start, end = pixel - normal * 3., pixel + normal * 3.
+                painter.setPen(QPen(QColor(color), 1.))
+                painter.drawLine(QPointF(*start), QPointF(*end))
+                text = f"{name} {point[axis]:g}"
+                width = metrics.horizontalAdvance(text) + 6.
+                height = metrics.height() + 2.
+                gap = 5. + abs(normal[0]) * width / 2. + abs(normal[1]) * height / 2.
+                center = pixel + normal * gap
+                label = QRectF(center[0] - width / 2., center[1] - height / 2., width, height)
+                if viewport.contains(label) and all(not label.intersects(other) for other in occupied):
+                    painter.fillRect(label, QColor(28, 32, 39, 220))
+                    painter.drawText(label, Qt.AlignCenter, text)
+                    occupied.append(label)
+
     def _draw_grid(self, painter):
         step = _grid_spacing(self.span)
         reach = 3 * self.span
         low = np.floor((self.center - reach) / step) * step
         high = np.ceil((self.center + reach) / step) * step
-        grid = [[[x, 0., low[2]], [x, 0., high[2]]] for x in np.arange(low[0], high[0] + step / 2, step)]
-        grid += [[[low[0], 0., z], [high[0], 0., z]] for z in np.arange(low[2], high[2] + step / 2, step)]
+        horizontal = 1 if self.workspace is not None else 2
+        segments = []
+        for axis, along in ((0, horizontal), (horizontal, 0)):
+            ticks = np.arange(low[axis], high[axis] + step / 2, step)
+            lines = np.zeros((len(ticks), 2, 3))
+            lines[:, :, axis] = ticks[:, None]
+            lines[:, :, along] = [low[along], high[along]]
+            segments.append(lines)
+        grid = np.concatenate(segments)
         self._draw_segments(painter, self.project(grid), "#353c45")
         axis_end = np.diag(np.maximum(high, step))
         axis_start = np.diag(np.minimum(low, 0.))
         for axis, color in enumerate(AXIS_COLORS):
             self._draw_segments(painter, self.project([[axis_start[axis], axis_end[axis]]]), color, 1.2)
+        self._draw_axis_ticks(painter, step, low, high)
         origin = QPointF(*self.project([0., 0., 0.]))
         painter.setPen(QColor("#c4cbd5"))
         painter.drawText(origin + QPointF(5., 13.), "0")
@@ -189,7 +248,8 @@ class MetricScene(QWidget):
                     if distances[index] < nearest_distance:
                         nearest_distance = float(distances[index])
                         nearest = points[valid][index]
-        caption = f"Camera 0 · metres    Grid {step:g} m"
+        frame = "Workspace" if self.workspace is not None else "Camera 0"
+        caption = f"{frame} · metres    Grid {step:g} m"
         if nearest is not None:
             caption += "\n" + "   ".join(f"{axis} {value:+.3f} m" for axis, value in zip("XYZ", nearest))
         elif self._bounds is not None:
@@ -254,6 +314,7 @@ class ReconstructionPanel(QStackedWidget):
         super().__init__()
         self.setMinimumSize(160, 120)
         self.fixed_view = fixed_view
+        self._last_frame = ((), (), {})
         self.addWidget(fixed_view)
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -267,7 +328,7 @@ class ReconstructionPanel(QStackedWidget):
         fit.setToolTip("Frame the current reconstruction without changing its world coordinates.")
         fit.clicked.connect(self.scene.fit_data)
         reset = QPushButton("Reset view")
-        reset.setToolTip("Return to the camera-0 workspace.")
+        reset.setToolTip("Return to the default view for the active coordinate frame.")
         reset.clicked.connect(self.scene.reset_view)
         controls.addWidget(fit)
         controls.addWidget(reset)
@@ -281,6 +342,32 @@ class ReconstructionPanel(QStackedWidget):
     def set_interactive(self, enabled):
         self.setCurrentIndex(1 if enabled else 0)
 
+    def remember_frame(self, raw_hands, filtered_hands, **options):
+        self._last_frame = (raw_hands, filtered_hands, options)
+
+    def redraw(self, render):
+        raw_hands, filtered_hands, options = self._last_frame
+        render(raw_hands, filtered_hands, **options)
+
     def clear(self):
+        self._last_frame = ((), (), {})
         self.fixed_view.clear()
         self.scene.clear_scene()
+
+
+def select_fixed_view(owner, attribute, enabled):
+    setattr(owner, attribute, enabled)
+    owner.interactive_3d_checkbox.setChecked(False)
+    if not owner.show_3d_checkbox.isChecked():
+        owner.show_3d_checkbox.setChecked(True)
+    elif owner.analysis_tabs.currentIndex() != 0:
+        owner.analysis_tabs.setCurrentIndex(0)
+    owner.view_3d_panel.redraw(owner.update_3d_view)
+
+
+def select_interactive_view(owner, enabled):
+    owner.view_3d_panel.set_interactive(enabled)
+    if enabled:
+        owner.show_3d_checkbox.setChecked(True)
+        owner.analysis_tabs.setCurrentIndex(0)
+    owner.view_3d_panel.redraw(owner.update_3d_view)

@@ -17,17 +17,43 @@ Neither action starts recording or changes camera capture.
 
 ## Interactive 3D workspace
 
+Use the camera and cube buttons at the upper right of the dashboard to show
+or hide the live camera previews and 3D panel. Hiding the previews leaves
+camera capture and inference running.
+
 With rig calibration loaded, turn on **Live → Show 3D** and select
-**Interactive 3D** under **Settings → Display**. The grid and XYZ axes use calibrated
+**Interactive 3D** under **Settings → Display**. By default, the grid and XYZ axes use calibrated
 camera-0 coordinates in metres. The origin is the first camera in the saved
 calibration order, and the XZ grid marks the rig reference plane.
 
 Left-drag to orbit, right- or middle-drag to pan, and scroll to zoom. Hover a
-landmark to read its XYZ coordinates. The readout also shows the current
+landmark to read its XYZ coordinates. The colored X, Y, and Z axes have signed
+ticks in metres. Tick spacing follows the grid as you zoom. The readout also shows the current
 landmark span along each axis. **Fit data** frames the reconstruction and
-**Reset view** returns to the rig origin. Fit and zoom change the on-screen
+**Reset view** restores the default view for the active coordinate frame. Fit and zoom change the on-screen
 magnification while the calibrated coordinates stay fixed. Clear **Interactive 3D**
 to return to the fixed views.
+
+To align the interactive grid to a table, place the calibration ChArUco board flat
+with the printed face up. Keep it still and visible to at least two calibrated
+cameras. Open **Settings → Cameras and calibration** and click **Set workspace
+origin**. The calibration window also offers **Set workspace origin** after it
+saves a multi-camera calibration. From there, click **Done** after capture or
+to skip workspace setup. When the GUI confirms the origin is saved, you can
+remove the board. The capture preview outlines detected ArUco markers in green
+on the frames used for the attempt and shows the detected ChArUco corner count
+for each camera. In the dashboard, use **Show 3D** and **Interactive 3D** whenever
+you want to see the aligned workspace. Selecting **Interactive 3D** opens the
+interactive viewer. Clicking a fixed-view toggle such as **Top** switches to
+the fixed projections. The panel opens even while inference is off.
+The XY grid follows the board surface, ChArUco corner 0 is the origin, and +Z points
+out of the printed face. The dashboard reloads the origin with the same calibration.
+If the rig moves, recalibrate and capture the origin again.
+
+The viewer saves the pose as a `.workspace.json` file beside the active calibration.
+For offline conversion, subtract `origin_in_rig_m` from each rig point and multiply
+the resulting row vector by `workspace_axes_in_rig`. Recordings and landmark plots
+continue to use rig coordinates.
 
 ## Coordinates and units
 
@@ -35,7 +61,7 @@ to return to the fixed views.
 | --- | --- | --- | --- |
 | Calibrated MediaPipe hand | m | m/s, m/s² | Accepted landmark in camera-0 rig coordinates. Hands alone can use the existing hand filters. |
 | Calibrated MediaPipe body or face | m | m/s, m/s² | Landmark triangulated in camera-0 rig coordinates from at least two calibrated views. The camera observations must agree within the reprojection threshold. |
-| Calibrated WiLoR hand | m | m/s, m/s² | Model mesh joints fitted into the calibrated rig; points without accepted triangulation are excluded |
+| Calibrated WiLoR hand | m | m/s, m/s² | Triangulated rig landmarks with optional Kalman or EMA smoothing. The displayed mesh is fitted to the smoothed landmarks when smoothing is enabled. |
 | Camera hand/body/face | px | px/s, px/s² | Full-source image coordinates: x right, y down; excludes uncalibrated model depth |
 | WiLoR Model 3D | m | m/s, m/s² | Model-estimated wrist-relative camera axes; wrist translation is absent, so wrist motion is zero in this space |
 

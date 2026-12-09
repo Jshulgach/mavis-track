@@ -274,6 +274,9 @@ class StereoHandTrackerGUI(QMainWindow):
         # Control panel (right side)
         self.control_panel = self.create_control_panel()
         self.splitter.addWidget(self.control_panel)
+        from handtrack.applications._dashboard_qt import add_view_visibility_buttons
+
+        add_view_visibility_buttons(self.main_layout, self)
         self.splitter.setSizes([850, 0, 360])
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(2, 0)
@@ -513,36 +516,41 @@ class StereoHandTrackerGUI(QMainWindow):
         preview_row.addWidget(self.show_3d_checkbox)
 
         # ---- 3D View Toggles ----
+        from handtrack.applications._metric_view import select_fixed_view, select_interactive_view
         views_3d_group = QGroupBox("3D Views")
         views_3d_layout = QGridLayout(views_3d_group)
         views_3d_layout.setContentsMargins(4, 4, 4, 4)
 
         self.cb_3d_top = QCheckBox("Top")
         self.cb_3d_top.setChecked(self.show_3d_top)
-        self.cb_3d_top.toggled.connect(lambda c: setattr(self, "show_3d_top", c))
+        self.cb_3d_top.toggled.connect(lambda checked: select_fixed_view(self, "show_3d_top", checked))
         views_3d_layout.addWidget(self.cb_3d_top, 0, 0)
 
         self.cb_3d_front = QCheckBox("Front")
         self.cb_3d_front.setChecked(self.show_3d_front)
-        self.cb_3d_front.toggled.connect(lambda c: setattr(self, "show_3d_front", c))
+        self.cb_3d_front.toggled.connect(lambda checked: select_fixed_view(self, "show_3d_front", checked))
         views_3d_layout.addWidget(self.cb_3d_front, 0, 1)
 
         self.cb_3d_side = QCheckBox("Side")
         self.cb_3d_side.setChecked(self.show_3d_side)
-        self.cb_3d_side.toggled.connect(lambda c: setattr(self, "show_3d_side", c))
+        self.cb_3d_side.toggled.connect(lambda checked: select_fixed_view(self, "show_3d_side", checked))
         views_3d_layout.addWidget(self.cb_3d_side, 1, 0)
 
         self.cb_3d_iso = QCheckBox("Iso")
         self.cb_3d_iso.setChecked(self.show_3d_iso)
-        self.cb_3d_iso.toggled.connect(lambda c: setattr(self, "show_3d_iso", c))
+        self.cb_3d_iso.toggled.connect(lambda checked: select_fixed_view(self, "show_3d_iso", checked))
         views_3d_layout.addWidget(self.cb_3d_iso, 1, 1)
 
         self.interactive_3d_checkbox = QCheckBox("Interactive 3D")
         self.interactive_3d_checkbox.setToolTip("Orbit, pan, and zoom the calibrated workspace in metres.")
-        self.interactive_3d_checkbox.toggled.connect(self.view_3d_panel.set_interactive)
-        self.interactive_3d_checkbox.toggled.connect(views_3d_group.setDisabled)
+        self.interactive_3d_checkbox.toggled.connect(lambda checked: select_interactive_view(self, checked))
         display_layout.addWidget(self.interactive_3d_checkbox, 2, 0, 1, 2)
         display_layout.addWidget(views_3d_group, 3, 0, 1, 2)
+        self.camera_preview_checkbox = QCheckBox("Show Camera Preview")
+        self.camera_preview_checkbox.setChecked(True)
+        self.camera_preview_checkbox.toggled.connect(self.video_widget.setVisible)
+        self.camera_preview_checkbox.toggled.connect(self.raw_video_checkbox.setEnabled)
+        display_layout.addWidget(self.camera_preview_checkbox, 4, 0, 1, 2)
         # ---- Smoothing / Jitter ----
         smooth_group = QGroupBox("Smoothing")
         smooth_layout = QVBoxLayout(smooth_group)
@@ -680,6 +688,10 @@ class StereoHandTrackerGUI(QMainWindow):
         udp_layout.addWidget(self.udp_status)
         for group in (tracking, preview, self.recording):
             panel.live_layout.addWidget(group)
+        from handtrack.applications._workspace_origin_qt import WorkspaceOriginControls
+        from unity_hand_tracking.webcam import calibration as board_module
+
+        camera_layout.addWidget(WorkspaceOriginControls(self, CALIBRATION_FILE, board_module))
         panel.add_section("Cameras and calibration", camera_group)
         panel.add_section("Inference and smoothing", processing_group, smooth_group)
         panel.add_section("Recording and sync", self.recording.sync_settings)
@@ -820,7 +832,11 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def on_show_3d_toggled(self, checked):
         self.show_3d_view = checked
-        self.view_3d_panel.setVisible(bool(checked) and self.analysis_tabs.currentIndex() == 0)
+        if checked:
+            self.analysis_tabs.setCurrentIndex(0)
+        self.view_3d_panel.setVisible(checked)
+        if checked:
+            self.view_3d_panel.redraw(self.update_3d_view)
         self._queue_display_refresh()
 
     def on_overlay_toggled(self, checked):
@@ -1211,6 +1227,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.tracker.cleanup()
             self.tracker = None
         self.is_running = False
+        self.view_3d_panel.clear()
         self._show_calibration_notice()
         for label in self.video_labels:
             label.clear()
@@ -1439,10 +1456,7 @@ class StereoHandTrackerGUI(QMainWindow):
                         f"Jitter (raw/filtered): {raw_std:.4f} / {filt_std:.4f}"
                     )
             if self.show_3d_view and self.analysis_tabs.currentIndex() == 0:
-                if triangulated_hands_data:
-                    self.update_3d_view(raw_hands, filtered_hands, masks=masks)
-                else:
-                    self.view_3d_panel.scene.clear_scene()
+                self.update_3d_view(raw_hands, filtered_hands, masks=masks)
             self.frame_count += 1
             self.frame_label.setText(f"Frames: {self.frame_count}")
             self.hands_label.setText(f"Hands: {num_hands}")
@@ -1487,6 +1501,7 @@ class StereoHandTrackerGUI(QMainWindow):
     # ------------------------------------------------------------------ #
     def update_3d_view(self, raw_hands, filtered_hands, *, regions=None, masks=None):
         """Update the interactive workspace or the fixed 3D projections."""
+        self.view_3d_panel.remember_frame(raw_hands, filtered_hands, regions=regions, masks=masks)
         self.view_3d_panel.scene.set_scene(
             filtered_hands, masks=masks, regions=regions,
             raw_hands=raw_hands if self.show_raw_filtered_overlay else None,
@@ -1580,6 +1595,9 @@ class StereoHandTrackerGUI(QMainWindow):
             if not regions:
                 cv2.putText(canvas, "Waiting for matching camera views", (20, h - 20),
                             cv2.FONT_HERSHEY_SIMPLEX, .5, (160, 160, 160), 1)
+        elif not len(filtered_hands):
+            cv2.putText(canvas, "Waiting for calibrated landmarks", (20, h - 20),
+                        cv2.FONT_HERSHEY_SIMPLEX, .5, (160, 160, 160), 1)
 
         # Isometric projection angles (30° standard isometric)
         iso_angle = np.radians(30)

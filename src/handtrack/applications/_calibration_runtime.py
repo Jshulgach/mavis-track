@@ -267,6 +267,7 @@ def save_calibration(num_cameras, img_size, num_captured, camera_matrices, dist_
         backup.write_bytes(candidate.read_bytes())
     os.replace(candidate, destination)
     print(f"Validated calibration saved: {destination}")
+    return destination
 
 
 def main(backend, *, resume=None):
@@ -296,8 +297,9 @@ def main(backend, *, resume=None):
         nonlocal saved
         if managers and hasattr(managers[-1], "get_settings_snapshot"):
             _webcam_settings = managers[-1].get_settings_snapshot()
-        save_calibration(*args, **kwargs)
+        destination = save_calibration(*args, **kwargs)
         saved = True
+        return destination
     replacements = {"CameraManager": create_manager, "calibrate_intrinsics": solve_intrinsics,
                     "calibrate_stereo_pairs": calibrate_stereo_pairs, "save_calibration": publish,
                     "CAMERA_EXPOSURE": CAMERA_EXPOSURE}

@@ -6,6 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from ._trial import trial_slug
+from ._udp_record_trigger import (
+    LEGACY_IMU_PROTOCOL,
+    PREVIOUS_RECORDING_PROTOCOL,
+    RECORDING_PROTOCOL,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,8 @@ class CaptureControl:
         self.socket.close()
 
     def handle(self, request):
+        if request.get('protocol') in (RECORDING_PROTOCOL, PREVIOUS_RECORDING_PROTOCOL, LEGACY_IMU_PROTOCOL):
+            raise ValueError('This port is the camera control listener, not an outgoing trigger destination.')
         window = self.window
         action = request.get('action')
         if action not in ('status', 'start', 'stop'):

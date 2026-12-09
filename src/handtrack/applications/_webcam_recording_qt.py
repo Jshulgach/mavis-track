@@ -93,6 +93,7 @@ class WebcamRecordingControls(QGroupBox):
         settings.addWidget(nexus_help)
         self.local_udp = LocalCaptureSettings(self, self.sync_settings)
         settings.addWidget(self.local_udp)
+        controls.status_layout.addWidget(self.local_udp.outgoing.live_status)
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.refresh)
         self._status_timer.start(150)
@@ -146,6 +147,7 @@ class WebcamRecordingControls(QGroupBox):
                 )
                 self._stop_error = self._nexus_error = None
                 self._nexus = remote
+                self.local_udp.start_outgoing(recorder)
                 if self._nexus is not None:
                     self._send_nexus(recorder, "start")
             except Exception as exc:  # noqa: BLE001 - Qt/native recording boundary
@@ -166,6 +168,7 @@ class WebcamRecordingControls(QGroupBox):
 
     def _begin_stop(self, manager):
         self._stopping = manager.recorder
+        self.local_udp.outgoing.stop()
         if self._nexus is not None:
             self._send_nexus(self._stopping, "stop")
             self._nexus = None
@@ -214,6 +217,7 @@ class WebcamRecordingControls(QGroupBox):
 
         finishing = self._record_stop_thread is not None
         busy = recorder is not None or finishing
+        self.local_udp.outgoing.set_busy(busy)
         self.owner.camera_selection_button.setEnabled(not busy)
         for field in (self.trial_name_edit, self.record_directory_edit, self.browse, self.record_fps,
                       self.record_codec, self.nexus_network_checkbox, self.nexus_address, self.nexus_port):
@@ -237,3 +241,4 @@ class WebcamRecordingControls(QGroupBox):
     def close_controls(self):
         self._status_timer.stop()
         self.local_udp.shutdown()
+        self.local_udp.outgoing.shutdown()

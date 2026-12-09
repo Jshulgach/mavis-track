@@ -13,12 +13,13 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from handtrack.applications._udp_record_trigger_qt import UdpRecordingTrigger
 from mavis_track._capture_control import CaptureControl
 
 
 class LocalCaptureSettings(QGroupBox):
     def __init__(self, target, parent=None):
-        super().__init__("Local UDP recording control", parent)
+        super().__init__("UDP recording control", parent)
         self.target = target
         self.listener = None
         self._timer = QTimer(self)
@@ -26,23 +27,25 @@ class LocalCaptureSettings(QGroupBox):
         self._timer.timeout.connect(self._poll)
 
         layout = QVBoxLayout(self)
-        self.enabled = QCheckBox("Enable local UDP control")
+        self.enabled = QCheckBox("Listen for local recording commands")
         layout.addWidget(self.enabled)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Port"))
+        row.addWidget(QLabel("Listen port"))
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(5015)
         self.port.setEnabled(False)
         self.enabled.toggled.connect(self.port.setEnabled)
         row.addWidget(self.port, 1)
-        self.apply_button = QPushButton("Apply UDP settings")
+        self.apply_button = QPushButton("Apply listener settings")
         self.apply_button.clicked.connect(self.apply)
         layout.addLayout(row)
         layout.addWidget(self.apply_button)
         self.status = QLabel("Off · for trial controllers on this computer")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.outgoing = UdpRecordingTrigger(self)
+        layout.addWidget(self.outgoing)
 
         configured = os.environ.get("MAVIS_CAPTURE_CONTROL_PORT")
         if configured:
@@ -82,6 +85,10 @@ class LocalCaptureSettings(QGroupBox):
             previous = (f" Still listening on port {self.listener.socket.getsockname()[1]}."
                         if self.listener is not None else "")
             self.status.setText(f"Could not listen on port {self.port.value()}: {exc}.{previous}")
+
+    def start_outgoing(self, recorder):
+        port = self.listener.socket.getsockname()[1] if self.listener is not None else None
+        self.outgoing.start(recorder, listener_port=port)
 
     def shutdown(self):
         self._timer.stop()

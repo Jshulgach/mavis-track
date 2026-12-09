@@ -7,7 +7,8 @@ class AdaptiveKalman3D:
     MAX_JUMP_MM = 80.0
     VELOCITY_DAMPING = 0.95
 
-    def __init__(self, dt=1 / 30, process_noise=1e-3, measurement_noise=1e-2):
+    def __init__(self, dt=1 / 30, process_noise=1e-3, measurement_noise=1e-2,
+                 max_jump=MAX_JUMP_MM):
         # State vector x = [px, py, pz, vx, vy, vz]^T
         self.x = np.zeros((6, 1))
 
@@ -27,6 +28,7 @@ class AdaptiveKalman3D:
         self.Q = np.eye(6) * process_noise
         self.R_base = measurement_noise
         self.R = np.eye(3) * measurement_noise
+        self.max_jump = max_jump
         self._initialized = False
         self._frames_lost = 0
 
@@ -72,8 +74,8 @@ class AdaptiveKalman3D:
         # inflate measurement noise so Kalman gain drops for this update.
         predicted_pos = self.H @ self.x
         jump = np.linalg.norm(z - predicted_pos)
-        if jump > self.MAX_JUMP_MM:
-            outlier_scale = (jump / self.MAX_JUMP_MM) ** 2
+        if jump > self.max_jump:
+            outlier_scale = (jump / self.max_jump) ** 2
             self.R *= outlier_scale
 
         # Correct step:

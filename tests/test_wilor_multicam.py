@@ -64,13 +64,14 @@ def test_calibrated_wilor_gui_renders_mesh_and_skeleton(cameras, app, monkeypatc
         wait_until(lambda: window._wilor_session.snapshot()[0] is not None and
                    bool(window._wilor_session.snapshot()[0].calibrated_hands),app)
         wait_until(window.show_3d_checkbox.isEnabled,app)
+        assert window.kalman_checkbox.isEnabled() and window.kalman_checkbox.isChecked()
         assert 'Calibration ready' in window.calibration_label.text()
         assert window._wilor_session.calibration_identity_verified
         # Exercise every projection, including the fifth palm-plane view.
         window.show_3d_top=window.show_3d_front=window.show_3d_side=True
         window.show_3d_iso=window.show_3d_palm=True
         window.show_3d_checkbox.setChecked(True)
-        wait_until(lambda: bool(rendered),app)
+        wait_until(lambda: bool(rendered and len(rendered[-1][0])),app)
         assert window.vis_3d_label.pixmap() is not None
         assert 'calibrated WiLoR' in window.tracked_hand_label.text()
         np.testing.assert_allclose(rendered[-1][0][0],joints,atol=1e-8)
@@ -80,7 +81,9 @@ def test_calibrated_wilor_gui_renders_mesh_and_skeleton(cameras, app, monkeypatc
             worker.connected=False
         wait_until(lambda: 'waiting for consistent' in window.tracked_hand_label.text(),app)
         pixmap=window.vis_3d_label.pixmap()
-        assert pixmap is None or pixmap.isNull()
+        assert pixmap is not None and not pixmap.isNull()
+        assert len(rendered[-1][0]) == 0
+        assert not window.view_3d_panel.scene._objects
         for worker in cameras.managers[0].workers:
             worker.connected=True
         wait_until(lambda: 'calibrated WiLoR' in window.tracked_hand_label.text(),app)
@@ -89,7 +92,9 @@ def test_calibrated_wilor_gui_renders_mesh_and_skeleton(cameras, app, monkeypatc
         window._wilor_session.set_enabled_cameras({0})
         wait_until(lambda: 'waiting for consistent' in window.tracked_hand_label.text(),app)
         pixmap=window.vis_3d_label.pixmap()
-        assert pixmap is None or pixmap.isNull()
+        assert pixmap is not None and not pixmap.isNull()
+        assert len(rendered[-1][0]) == 0
+        assert not window.view_3d_panel.scene._objects
     finally:
         window.close()
         wait_until(lambda: window._wilor_session is None,app)

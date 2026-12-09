@@ -9,3 +9,5 @@ prune examples
 prune docs
 prune tests
 recursive-include requirements wilor-windows-cu118.in wilor-windows-cu118.txt
+
+prune lab-projects

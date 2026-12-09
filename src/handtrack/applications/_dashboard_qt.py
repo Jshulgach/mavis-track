@@ -1,6 +1,6 @@
 """Shared appearance from the OptiTrack dashboard."""
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPainter, QPalette
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -72,6 +72,70 @@ class DashboardStatus(QLabel):
         text = self.fontMetrics().elidedText(" ".join(self.text().split()), Qt.ElideRight, rect.width())
         self.style().drawItemText(painter, rect, Qt.AlignVCenter | Qt.AlignLeft,
                                   self.palette(), self.isEnabled(), text, self.foregroundRole())
+
+
+def _view_icon(camera):
+    icon = QIcon()
+    for state, color in ((QIcon.Off, "#a4acb6"), (QIcon.On, "#84beff")):
+        pixmap = QPixmap(40, 40)
+        pixmap.setDevicePixelRatio(2.)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if camera:
+            painter.drawRoundedRect(QRectF(2., 5., 11., 10.), 2., 2.)
+            painter.drawPolyline(QPolygonF([QPointF(13., 8.), QPointF(18., 5.),
+                                           QPointF(18., 15.), QPointF(13., 12.)]))
+        else:
+            top, left, right = QPointF(10., 2.), QPointF(3., 6.), QPointF(17., 6.)
+            front, bottom = QPointF(10., 10.), QPointF(10., 18.)
+            painter.drawPolygon(QPolygonF([top, right, QPointF(17., 14.), bottom, QPointF(3., 14.), left]))
+            painter.drawPolyline(QPolygonF([left, front, right]))
+            painter.drawLine(front, bottom)
+        painter.end()
+        icon.addPixmap(pixmap, QIcon.Normal, state)
+    return icon
+
+
+class ViewVisibilityButton(QToolButton):
+    """Mirror a dashboard visibility checkbox, including its availability."""
+
+    def __init__(self, checkbox, name, *, camera=False):
+        super().__init__()
+        self.checkbox = checkbox
+        self.view_name = name
+        self.setAccessibleName(name)
+        self.setIcon(_view_icon(camera))
+        self.setIconSize(QSize(20, 20))
+        self.setCheckable(True)
+        self.setEnabled(checkbox.isEnabled())
+        self.clicked.connect(checkbox.setChecked)
+        checkbox.toggled.connect(self._sync_checked)
+        checkbox.installEventFilter(self)
+        self._sync_checked(checkbox.isChecked())
+
+    def _sync_checked(self, checked):
+        self.setChecked(checked)
+        self.setToolTip(f"{'Hide' if checked else 'Show'} {self.view_name}")
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.EnabledChange:
+            self.setEnabled(watched.isEnabled())
+        return super().eventFilter(watched, event)
+
+
+def add_view_visibility_buttons(layout, owner):
+    row = QHBoxLayout()
+    row.setSpacing(4)
+    row.addStretch()
+    owner.camera_view_button = ViewVisibilityButton(owner.camera_preview_checkbox, "live camera views", camera=True)
+    owner.reconstruction_view_button = ViewVisibilityButton(owner.show_3d_checkbox, "3D view")
+    owner.camera_view_button.clicked.connect(
+        lambda checked: owner.analysis_tabs.setCurrentIndex(0) if checked else None)
+    row.addWidget(owner.camera_view_button)
+    row.addWidget(owner.reconstruction_view_button)
+    layout.insertLayout(0, row)
 
 
 class DashboardControls(QFrame):

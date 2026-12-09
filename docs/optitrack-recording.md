@@ -324,3 +324,15 @@ the live GUI and other heavy workloads and keep the output drive constant.
 Short writes may be served by OS caching. The benchmark excludes SDK acquisition,
 native rasterization, preview and inference, so a passing result establishes an
 offline baseline rather than guaranteeing live capture performance.
+
+## UDP recording triggers
+
+In **Settings ? Recording and sync ? UDP recording control**, enable
+**Send start and stop over UDP**. Enter comma-separated destination ports or
+IPv4 addresses with ports. A bare port targets localhost.
+
+MAVIS sends JSON datagrams with protocol `recording-control-v1`, action `start` or
+`stop`, a matching `trial_id`, and a `trial_name` derived from the trial
+folder. Receivers can acknowledge a request by echoing `action` and `trial_id`
+and setting `ok` to true. Requests may be retried, so receivers should use the
+trial ID and action to identify duplicates.

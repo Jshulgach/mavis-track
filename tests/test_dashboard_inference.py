@@ -570,6 +570,64 @@ def test_wilor_uses_one_runtime_for_multiple_views(monkeypatch):
 
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
+def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
+    from handtrack.processing._workspace_origin import WorkspaceOrigin
+
+    suffix = "mocap_handracker_gui" if backend == "webcam" else "mocap_handtrack_gui"
+    module = importlib.import_module(f"unity_hand_tracking.{backend}.{suffix}")
+    window = module.StereoHandTrackerGUI()
+    try:
+        window.tracker = SimpleNamespace(calibration_available=True)
+        window._dashboard_modes.capabilities()
+        window.view_3d_panel.scene.set_workspace(WorkspaceOrigin(np.zeros(3), np.eye(3)))
+        window.show()
+        app.processEvents()
+        assert not window.inference_checkbox.isChecked()
+        assert not window.view_3d_panel.isVisible()
+
+        camera_grid = window.video_widget if backend == "webcam" else window.video_grid
+        assert window.camera_view_button.isChecked() and camera_grid.isVisible()
+        window.camera_view_button.click()
+        assert not window.camera_preview_checkbox.isChecked()
+        assert not camera_grid.isVisible()
+        window.analysis_tabs.setCurrentIndex(1)
+        window.analysis_tabs.setCurrentIndex(0)
+        assert not camera_grid.isVisible()
+        window.camera_preview_checkbox.click()
+        assert window.camera_view_button.isChecked() and camera_grid.isVisible()
+
+        window.reconstruction_view_button.click()
+        assert window.show_3d_checkbox.isChecked()
+        assert window.view_3d_panel.isVisible()
+        assert not window.vis_3d_label.pixmap().isNull()
+        window.show_3d_checkbox.click()
+        assert not window.view_3d_panel.isVisible()
+        assert not window.reconstruction_view_button.isChecked()
+        window.show_3d_checkbox.setEnabled(False)
+        assert not window.reconstruction_view_button.isEnabled()
+        window.show_3d_checkbox.setEnabled(True)
+        assert window.reconstruction_view_button.isEnabled()
+
+        window.analysis_tabs.setCurrentIndex(1)
+        window.interactive_3d_checkbox.click()
+        assert window.analysis_tabs.currentIndex() == 0
+        assert window.show_3d_checkbox.isChecked()
+        assert window.view_3d_panel.scene.isVisible()
+        for checkbox in (window.cb_3d_top, window.cb_3d_front, window.cb_3d_side, window.cb_3d_iso):
+            previous = window.vis_3d_label.pixmap().cacheKey()
+            assert checkbox.isEnabled()
+            checkbox.click()
+            assert not window.interactive_3d_checkbox.isChecked()
+            assert window.vis_3d_label.isVisible()
+            assert window.vis_3d_label.pixmap().cacheKey() != previous
+        window.show_3d_checkbox.click()
+        assert not window.view_3d_panel.isVisible()
+    finally:
+        window.tracker = None
+        window.close()
+
+
+@pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
 def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, monkeypatch):
     from handtrack.applications._display import ImagePreview
 
@@ -688,6 +746,17 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
                 assert window.view_3d_panel.scene.isVisible()
                 window.interactive_3d_checkbox.setChecked(False)
                 assert window.vis_3d_label.isVisible()
+                with monkeypatch.context() as fixed_packet:
+                    fixed_packet.setattr(controller.worker, "snapshot", lambda packet=packet: (packet, "ready", None))
+                    controller.tick()
+                    previous = window.vis_3d_label.pixmap().cacheKey()
+                    window.cb_3d_top.click()
+                    controller.tick()
+                    assert window.vis_3d_label.pixmap().cacheKey() != previous
+                    window.show_3d_checkbox.click()
+                    assert not window.view_3d_panel.isVisible()
+                    window.show_3d_checkbox.click()
+                    assert window.view_3d_panel.isVisible()
                 np.testing.assert_allclose(panel.observations[("mediapipe", "rig", "body")].points[0],
                                            [-.22, 0., 1.], atol=1e-6)
                 assert panel.observations[("mediapipe", "rig", "face")].units == "m"

@@ -36,7 +36,7 @@ class DashboardModes:
         self._saved_3d = None
         self._last_packet = None
         self._cap_state = None
-        self._scene_dirty = True
+        self._scene_key = None
         self.person_combo = QComboBox()
         self.person_combo.setAccessibleName("Person")
         self.person_combo.setToolTip("Choose one person to isolate. Auto selects only a single visible person.")
@@ -416,11 +416,15 @@ class DashboardModes:
         self.owner.status_label.setText(packet.person_status or (state + " · per-camera overlays · " + rig_status))
         self.owner.tracked_hand_label.setText("Per-camera counts")
         if self.rig_available and self.owner.show_3d_view and self.owner.analysis_tabs.currentIndex() == 0:
-            if packet is not self._last_packet or self._scene_dirty:
+            panel = self.owner.view_3d_panel
+            scene_key = (panel.interactive, id(panel.scene.workspace), self.owner.show_3d_top,
+                         self.owner.show_3d_front, self.owner.show_3d_side, self.owner.show_3d_iso,
+                         getattr(self.owner, "show_3d_palm", False))
+            if packet is not self._last_packet or scene_key != self._scene_key:
                 self.owner.update_3d_view([], [], regions=packet.reconstructed)
-                self._scene_dirty = False
+                self._scene_key = scene_key
         else:
-            self._scene_dirty = True
+            self._scene_key = None
         if packet is not self._last_packet:
             self.owner._landmarks.regions(packet)
             if self._last_packet is not None:

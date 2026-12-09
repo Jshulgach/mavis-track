@@ -1,5 +1,8 @@
-"""Minimal DPI-aware calibration preview; exposure is controlled from the keyboard."""
+"""DPI-aware camera calibration and workspace capture preview."""
+import hashlib
 import sys
+import time
+from pathlib import Path
 
 import cv2
 from PyQt5.QtCore import Qt
@@ -93,9 +96,9 @@ class CalibrationPreview(QMainWindow):
         self.countdown.setWordWrap(True)
         self.countdown.setStyleSheet('color: #ffcc66; padding: 8px; background: #292929;')
         header.addWidget(self.countdown)
-        capture_group = QGroupBox("Capture")
-        capture_layout = QVBoxLayout(capture_group)
-        layout.addWidget(capture_group)
+        self.capture_group = QGroupBox("Capture")
+        capture_layout = QVBoxLayout(self.capture_group)
+        layout.addWidget(self.capture_group)
         tuning = QFormLayout()
         tuning.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.capture_settings = {}
@@ -182,6 +185,65 @@ class CalibrationPreview(QMainWindow):
         self.setFocusPolicy(Qt.StrongFocus)
         self.show()
         self.setFocus()
+
+    def offer_workspace_origin(self, calibration_file, calibration, board_module, dictionary):
+        from ._workspace_origin_qt import (
+            finish_workspace_capture,
+            show_workspace_detections,
+            start_workspace_capture,
+        )
+
+        path = Path(calibration_file)
+        manager = self.controls.manager
+        self.controls.finished = False
+        self.controls.instructions = (*self.controls.instructions[:2],
+                                      "Q or Esc: close the completed calibration")
+        self.countdown.hide()
+        self.capture_group.hide()
+        group = QGroupBox("Workspace origin")
+        layout = QVBoxLayout(group)
+        capture = QPushButton("Set workspace origin")
+        done = QPushButton("Done")
+        layout.addWidget(capture)
+        layout.addWidget(done)
+        self.capture_group.parentWidget().layout().insertWidget(1, group)
+        done.clicked.connect(lambda: self.controls.handle_key("q"))
+        pending = None
+        message = "Calibration saved. Place the ChArUco board flat in view of two cameras."
+        try:
+            fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as exc:
+            capture.setEnabled(False)
+            message = f"Calibration saved. Workspace origin unavailable: {exc}"
+
+        def start():
+            nonlocal pending, message
+            try:
+                pending = start_workspace_capture(manager, calibration, board_module, dictionary)
+            except ValueError as exc:
+                message = str(exc)
+                return
+            capture.setEnabled(False)
+            done.setEnabled(False)
+            message = "Capturing workspace origin. Keep the board still."
+
+        capture.clicked.connect(start)
+        while not self.controls.cancelled and (not self.controls.finished or pending is not None):
+            if pending is not None and pending.done():
+                result = None
+                try:
+                    result = pending.result()
+                    finish_workspace_capture(path, fingerprint, result)
+                    message = "Workspace origin saved. You can remove the board."
+                except (OSError, ValueError, cv2.error) as exc:
+                    message = f"Workspace origin: {exc}"
+                if result is not None:
+                    show_workspace_detections(self, result, message)
+                pending = None
+                capture.setEnabled(True)
+                done.setEnabled(True)
+            self.show_frames(manager.get_all_frames(), message)
+            time.sleep(.02)
 
     def showEvent(self,event):
         super().showEvent(event)

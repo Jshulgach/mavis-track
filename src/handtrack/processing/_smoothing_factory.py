@@ -21,6 +21,7 @@ def build_smoother_factories(
     landmark_factory = lambda: AdaptiveKalman3D(
         process_noise=kalman_3d_process_noise,
         measurement_noise=kalman_3d_measurement_noise,
+        max_jump=AdaptiveKalman3D.MAX_JUMP_MM / 1000,
     )
     angle_factory = lambda: Kalman1D(
         process_noise=kalman_1d_process_noise,

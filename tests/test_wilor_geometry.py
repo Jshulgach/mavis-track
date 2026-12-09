@@ -5,7 +5,8 @@ import cv2
 import numpy as np
 import pytest
 
-from handtrack.processing._wilor_geometry import reconstruct_wilor
+from handtrack.processing._smoothing_factory import build_smoother_factories
+from handtrack.processing._wilor_geometry import WiLoRLandmarkSmoother, reconstruct_wilor
 from mavis_track.wilor import WiLoRHandResult, WiLoRFrameResult
 
 
@@ -71,3 +72,31 @@ def test_no_hand_or_geometry_is_fabricated_when_cross_view_agreement_fails():
     bad=replace(results[1].hands[0],image_landmarks=results[1].hands[0].image_landmarks+[0.,300.])
     results=[results[0],replace(results[1],hands=(bad,)),None]
     assert reconstruct_wilor(results,[1.,1.,None],calibration,max_reprojection_px=1.)==()
+
+
+@pytest.mark.parametrize("method", ["kalman", "ema"])
+def test_shared_hand_filter_reduces_stationary_wrist_and_mesh_jitter(method):
+    results, calibration, joints, vertices = rig()
+    factory, _ = build_smoother_factories(method, .005, .02, .1, 1., .35, .35)
+    smoother = WiLoRLandmarkSmoother(factory)
+    raw_wrist, filtered_wrist, mesh_errors = [], [], []
+    for frame in range(36):
+        translation = np.array([.012 * (-1) ** frame, 0., 0.])
+        inputs = []
+        for camera, result in enumerate(results):
+            matrix, dist, rotation, offset = (values[camera] for values in calibration[:4])
+            rvec, _ = cv2.Rodrigues(rotation)
+            pixels, _ = cv2.projectPoints(joints + translation, rvec, offset, matrix, dist)
+            inputs.append(replace(result, hands=(replace(result.hands[0], image_landmarks=pixels.reshape(21, 2)),)))
+        hand, = reconstruct_wilor(inputs, [frame / 30.] * 3, calibration)
+        filtered, = smoother.update((hand,), frame / 30.)
+        np.testing.assert_array_equal(filtered.triangulated_joints, hand.triangulated_joints)
+        np.testing.assert_array_equal(hand.joint_camera_counts, np.full(21, 3))
+        if frame >= 10:
+            raw_wrist.append(hand.joints[0, 0] - joints[0, 0])
+            filtered_wrist.append(filtered.joints[0, 0] - joints[0, 0])
+            mesh_errors.append(filtered.vertices[:, 0] - vertices[:, 0])
+
+    raw_rms = np.sqrt(np.mean(np.square(raw_wrist)))
+    assert np.sqrt(np.mean(np.square(filtered_wrist))) < raw_rms * .65
+    assert np.sqrt(np.mean(np.square(mesh_errors))) < raw_rms * .65
