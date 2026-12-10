@@ -18,6 +18,7 @@ class _FakeWorker:
     def __init__(self, camera, index, exposure, mjpeg_mode):
         self.camera = camera
         self.index = index
+        self.exposure = exposure
         self.started = False
         self.name = f'Fake camera {index}'
 
@@ -79,15 +80,20 @@ def test_optitrack_uses_core_backend_calibration_file():
 
 
 def test_camera_acquisition_retries_every_missing_index(monkeypatch):
+    from mavis_track._auto_exposure import optitrack_exposure_profile, save_optitrack_exposures
+
     sdk = _DelayedCameraSdk()
     monkeypatch.setattr(multi_mjpeg, "optitrack_cam", sdk)
     monkeypatch.setattr(multi_mjpeg, "CameraWorker", _FakeWorker)
     monkeypatch.setattr(multi_mjpeg.time, "sleep", lambda _seconds: None)
 
     manager = multi_mjpeg.CameraManager(discovery_wait=0)
+    save_optitrack_exposures(optitrack_exposure_profile(), {0: 175, 2: 320})
     workers = manager.start_all(acquisition_rounds=2, retry_delay=0)
 
     assert [worker.index for worker in workers] == [0, 1, 2]
+    assert [worker.exposure for worker in workers] == [175, config.CAMERA_EXPOSURE, 320]
+    assert manager.auto_exposure
     assert sdk.calls == {0: 2, 1: 2, 2: 2}
 
 

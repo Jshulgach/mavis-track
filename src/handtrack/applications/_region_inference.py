@@ -77,7 +77,8 @@ class RegionInferenceWorker(threading.Thread):
         self._person_request = (0, None)
 
     def configure(self, *, enabled, model="mediapipe", regions=("hands",),
-                  detection=.5, tracking=.5, wilor_options=None, smooth_body=True, select_person=False):
+                  detection=.5, tracking=.5, wilor_options=None, smooth_body=True,
+                  body_smoothing_seconds=.18, select_person=False):
         regions = tuple(regions)
         if (model not in ("mediapipe", "wilor") or (not regions and not select_person)
                 or set(regions) - {"hands", "pose", "face"} or len(set(regions)) != len(regions)):
@@ -86,7 +87,7 @@ class RegionInferenceWorker(threading.Thread):
             raise ValueError("WiLoR supports hands only; select MediaPipe for body/face")
         options = dict(wilor_options or {})
         config = (model, regions, float(detection), float(tracking), tuple(sorted(options.items())),
-                  bool(smooth_body), bool(select_person))
+                  float(body_smoothing_seconds) if smooth_body else 0., bool(select_person))
         with self._lock:
             if config == self._config and bool(enabled) == self._enabled:
                 return
@@ -294,7 +295,7 @@ class RegionInferenceWorker(threading.Thread):
                     self._stop_requested.wait(.02)
                     continue
                 try:
-                    model, regions, detection, tracking, option_items, smooth_body, select_person = config
+                    model, regions, detection, tracking, option_items, body_smoothing_seconds, select_person = config
                     region_names = " + ".join("body" if region == "pose" else region for region in regions)
                     workers = list(self.manager.workers)
                     sources = tuple(worker.cam_index if hasattr(worker, "cam_index") else i
@@ -381,8 +382,8 @@ class RegionInferenceWorker(threading.Thread):
                                                            for slot, stamp in enumerate(stamps))
                                                      if select_person else stamps)
                             reconstructed = reconstruct_regions(observations, sources, reconstruction_stamps, self.tracker)
-                        if smooth_body:
-                            reconstructed = body_filter.apply(reconstructed)
+                        if body_smoothing_seconds > 0:
+                            reconstructed = body_filter.apply(reconstructed, body_smoothing_seconds)
                     packet = RegionPacket(sources, frames, tuple(annotated), tuple(overlays),
                                           tuple(results), stamps, time.perf_counter(), revision, model,
                                           regions, tuple(observations), reconstructed, people, person, person_status,

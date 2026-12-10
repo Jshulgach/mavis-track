@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QSizePolicy,
+    QSpinBox,
     QWidget,
 )
 
@@ -23,6 +24,7 @@ from ._region_inference import RegionInferenceWorker
 
 REGION_LABELS = (("hands", "Hands"), ("pose", "Body"), ("face", "Face"))
 SINGLE_HAND_AS_RIGHT = "Single hand as Right"
+BOTH_HANDS = "Both hands"
 
 
 class DashboardModes:
@@ -86,7 +88,13 @@ class DashboardModes:
 
     @property
     def uses_regions(self):
-        return self.person_selection or self.regions != ("hands",) or (self.webcam and self.model == "wilor")
+        return (self.person_selection or self.regions != ("hands",) or self.both_hands
+                or (self.webcam and self.model == "wilor"))
+
+    @property
+    def both_hands(self):
+        return (self.owner.hand_preference == BOTH_HANDS and self.model == "mediapipe"
+                and "hands" in self.regions)
 
     @property
     def person_selection(self):
@@ -111,7 +119,21 @@ class DashboardModes:
 
     def _sync_choices(self):
         wilor = self.model == "wilor"
+        device_combo = getattr(self.owner, "inference_device_combo", None)
+        if device_combo is not None:
+            device = self.owner._wilor_options["device"] if wilor else "cpu"
+            previous = device_combo.blockSignals(True)
+            device_combo.setCurrentIndex(device_combo.findData(device))
+            device_combo.blockSignals(previous)
+            device_combo.setEnabled(wilor)
+            device_combo.setToolTip(
+                ("Select the WiLoR compute device. Changes apply when cameras next start."
+                 if not self.webcam else "Select the WiLoR compute device.")
+                if wilor else "This dashboard runs MediaPipe inference on the CPU.")
         self.region_box.setVisible(not wilor)
+        body_smoothing = getattr(self, "body_smoothing", None)
+        if body_smoothing is not None:
+            body_smoothing.setEnabled("pose" in self.regions)
         self.person_combo.setEnabled(not wilor)
         self.owner.model_combo.model().item(self.owner.model_combo.findData("wilor")).setEnabled(
             not self.person_selection)
@@ -122,6 +144,38 @@ class DashboardModes:
             "WiLoR supports hands only; calibrated fusion requires valid rig calibration."
             if wilor else
             "All selected regions can use calibrated 3D when visible in at least two cameras.")
+
+    def add_device_control(self, layout):
+        combo = QComboBox()
+        combo.setAccessibleName("Inference device")
+        for label, device in (("Automatic", "auto"), ("CPU", "cpu"), ("GPU (CUDA)", "cuda")):
+            combo.addItem(label, device)
+        combo.setCurrentIndex(max(0, combo.findData(self.owner._wilor_options["device"])))
+        self.owner.inference_device_combo = combo
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Inference device"))
+        row.addWidget(combo, 1)
+        layout.insertLayout(0, row)
+        combo.currentIndexChanged.connect(self._device_changed)
+        self.body_smoothing = QSpinBox()
+        self.body_smoothing.setAccessibleName("Body smoothing")
+        self.body_smoothing.setRange(0, 600)
+        self.body_smoothing.setSingleStep(20)
+        self.body_smoothing.setSuffix(" ms")
+        self.body_smoothing.setSpecialValueText("Off")
+        self.body_smoothing.setValue(180)
+        self.body_smoothing.setToolTip("Smoothing for calibrated body landmarks. Higher values reduce jitter and add lag.")
+        body_row = QHBoxLayout()
+        body_row.addWidget(QLabel("Body smoothing"))
+        body_row.addWidget(self.body_smoothing, 1)
+        layout.insertLayout(1, body_row)
+        self.body_smoothing.valueChanged.connect(self.apply)
+        self._sync_choices()
+
+    def _device_changed(self, _index):
+        self.owner._wilor_options["device"] = self.owner.inference_device_combo.currentData()
+        if self.webcam:
+            self.changed()
 
     def _person_changed(self, *_):
         if self.worker is not None:
@@ -235,7 +289,8 @@ class DashboardModes:
         self.worker.configure(enabled=True, model=self.model, regions=self.regions,
                               detection=self.owner.min_det_spin.value(),
                               tracking=self.owner.min_track_spin.value(), wilor_options=options,
-                              smooth_body=self.owner.apply_kalman, select_person=self.person_selection)
+                              body_smoothing_seconds=self.body_smoothing.value() / 1000,
+                              select_person=self.person_selection)
         self.capabilities()
 
     def start(self):
@@ -284,7 +339,7 @@ class DashboardModes:
         timestamp = max((observation.timestamp for observation in packet.reconstructed
                          if observation.timestamp is not None), default=None)
         self.publish_calibrated_pose(packet.reconstructed, timestamp, subject_id=packet.subject_id,
-                                     publish_hand_channels=self.person_selection)
+                                     publish_hand_channels=self.person_selection or self.both_hands)
 
     def broadcast_hand_label(self, label, hand_count):
         if self.owner.hand_preference == SINGLE_HAND_AS_RIGHT:

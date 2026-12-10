@@ -7,6 +7,7 @@ import numpy as np
 from PyQt5.QtCore import QLineF, QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QHBoxLayout,
     QPushButton,
     QStackedWidget,
@@ -16,6 +17,7 @@ from PyQt5.QtWidgets import (
 
 AXIS_COLORS = ("#ef817f", "#98d58c", "#83b8ff")
 LANDMARK_COLORS = {"hand": "#8bddba", "body": "#79b9eb", "face": "#cbb1fa"}
+SUPPORT_COLORS = ("#9098a5", "#efb45d", "#87caef", "#91df9e")
 
 
 @lru_cache(maxsize=3)
@@ -53,6 +55,7 @@ class MetricScene(QWidget):
         self._cursor_position = None
         self._drag_button = Qt.NoButton
         self.workspace = None
+        self.show_camera_support = False
         self._fit_on_first_data = True
         self._restore_camera()
 
@@ -83,7 +86,11 @@ class MetricScene(QWidget):
             self._fit_on_first_data = False
             self.update()
 
-    def _add_landmarks(self, points, valid, region, color=None, *, pick=True):
+    def set_camera_support_visible(self, visible):
+        self.show_camera_support = visible
+        self.update()
+
+    def _add_landmarks(self, points, valid, region, color=None, *, pick=True, counts=None):
         data = np.asarray(points, dtype=float)
         if data.ndim != 2 or data.shape[1] != 3:
             return
@@ -97,9 +104,11 @@ class MetricScene(QWidget):
             if self.workspace is not None:
                 data = self.workspace.transform(data)
             self._objects.append((data, visible, _connections(region),
-                                  color or LANDMARK_COLORS[region], pick))
+                                  color or LANDMARK_COLORS[region], pick,
+                                  None if counts is None else np.asarray(counts, dtype=int)))
 
-    def set_scene(self, hands, *, masks=None, regions=None, raw_hands=None, meshes=None, faces=None):
+    def set_scene(self, hands, *, masks=None, regions=None, raw_hands=None, meshes=None, faces=None,
+                  camera_counts=None):
         self._objects.clear()
         if meshes is not None and faces is not None:
             if faces is not self._faces:
@@ -112,16 +121,17 @@ class MetricScene(QWidget):
                 if self.workspace is not None:
                     points = self.workspace.transform(points)
                 self._objects.append((points, np.isfinite(points).all(axis=1),
-                                      self._mesh_links, "#4f7f77", False))
+                                      self._mesh_links, "#4f7f77", False, None))
         if regions is not None:
             for item in regions:
-                self._add_landmarks(item.points, item.valid, item.region)
+                self._add_landmarks(item.points, item.valid, item.region, counts=getattr(item, "camera_counts", None))
         else:
             for index, points in enumerate(hands):
-                self._add_landmarks(points, None if masks is None else masks[index], "hand")
+                self._add_landmarks(points, None if masks is None else masks[index], "hand",
+                                    counts=None if camera_counts is None else camera_counts[index])
             for points in raw_hands or ():
                 self._add_landmarks(points, None, "hand", "#858b94", pick=False)
-        landmarks = [points[valid] for points, valid, _, _, pick in self._objects if pick]
+        landmarks = [points[valid] for points, valid, _, _, pick, _ in self._objects if pick]
         if landmarks:
             data = np.concatenate(landmarks)
             self._bounds = data.min(axis=0), data.max(axis=0)
@@ -231,16 +241,25 @@ class MetricScene(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         step = self._draw_grid(painter)
         nearest = None
+        nearest_count = None
         nearest_distance = 12. ** 2
-        for points, valid, links, color, pick in self._objects:
+        for points, valid, links, color, pick, counts in self._objects:
             xy = self.project(points)
             links = links[np.max(links, axis=1) < len(xy)]
             visible = links[valid[links].all(axis=1)]
             if len(visible):
                 self._draw_segments(painter, xy[visible], color, 1.4 if pick else .7)
             if pick:
-                painter.setPen(QPen(QColor(color), 3., Qt.SolidLine, Qt.RoundCap))
-                painter.drawPoints([QPointF(*point) for point in xy[valid]])
+                if self.show_camera_support and counts is not None:
+                    groups = np.clip(counts - 1, 0, 3)
+                    for group, support_color in enumerate(SUPPORT_COLORS):
+                        dots = xy[valid & (groups == group)]
+                        if len(dots):
+                            painter.setPen(QPen(QColor(support_color), 4., Qt.SolidLine, Qt.RoundCap))
+                            painter.drawPoints([QPointF(*point) for point in dots])
+                else:
+                    painter.setPen(QPen(QColor(color), 3., Qt.SolidLine, Qt.RoundCap))
+                    painter.drawPoints([QPointF(*point) for point in xy[valid]])
                 if self._cursor_position is not None:
                     cursor = np.array([self._cursor_position.x(), self._cursor_position.y()])
                     distances = np.sum((xy[valid] - cursor) ** 2, axis=1)
@@ -248,16 +267,21 @@ class MetricScene(QWidget):
                     if distances[index] < nearest_distance:
                         nearest_distance = float(distances[index])
                         nearest = points[valid][index]
+                        nearest_count = None if counts is None else counts[valid][index]
         frame = "Workspace" if self.workspace is not None else "Camera 0"
         caption = f"{frame} · metres    Grid {step:g} m"
         if nearest is not None:
             caption += "\n" + "   ".join(f"{axis} {value:+.3f} m" for axis, value in zip("XYZ", nearest))
+            if nearest_count is not None:
+                caption += f" · {nearest_count} cameras" if nearest_count else " · No triangulated views"
         elif self._bounds is not None:
             spans = self._bounds[1] - self._bounds[0]
             dimensions = " × ".join(f"{value:.2f}" for value in spans)
             caption += f"\nXYZ span {dimensions} m"
         elif not self._objects:
             caption += "\nWaiting for calibrated landmarks"
+        if self.show_camera_support:
+            caption += "\nCameras per joint: 2 amber · 3 blue · 4+ green"
         rect = QRectF(9., 6., max(1., self.width() - 18.), self.height())
         flags = Qt.AlignTop | Qt.AlignLeft | Qt.TextWordWrap
         bounds = painter.boundingRect(rect, flags, caption)
@@ -280,8 +304,8 @@ class MetricScene(QWidget):
         if self._drag_position is not None:
             delta = position - self._drag_position
             if self._drag_button == Qt.LeftButton:
-                self.yaw -= delta.x() * .009
-                self.pitch = float(np.clip(self.pitch + delta.y() * .009, -1.55, 1.55))
+                self.yaw += delta.x() * .009
+                self.pitch = float(np.clip(self.pitch - delta.y() * .009, -1.55, 1.55))
             else:
                 self.center += np.array([-delta.x(), delta.y()]) @ self._basis() / self._scale()
             self._drag_position = position
@@ -333,6 +357,10 @@ class ReconstructionPanel(QStackedWidget):
         controls.addWidget(fit)
         controls.addWidget(reset)
         layout.addLayout(controls)
+        self.camera_support_checkbox = QCheckBox("Camera support")
+        self.camera_support_checkbox.setToolTip("Color joints by contributing cameras. Hover for the exact count.")
+        self.camera_support_checkbox.toggled.connect(self.scene.set_camera_support_visible)
+        layout.addWidget(self.camera_support_checkbox)
         self.addWidget(page)
 
     @property

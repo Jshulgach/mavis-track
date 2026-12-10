@@ -314,7 +314,6 @@ class StereoHandTrackerGUI(QMainWindow):
         # Control panel (right side)
         self.control_panel = self.create_control_panel()
         self.display_splitter.addWidget(self.control_panel)
-        add_view_visibility_buttons(main_layout, self)
         self.display_splitter.setStretchFactor(0, 1)
         self.display_splitter.setStretchFactor(1, 1)
         self.display_splitter.setStretchFactor(2, 0)
@@ -432,7 +431,7 @@ class StereoHandTrackerGUI(QMainWindow):
         panel = DashboardControls()
         tracking, tracking_layout = panel.group("Tracking")
         diagnostics, diagnostics_layout = panel.group("Tracking diagnostics")
-        preview, preview_layout = panel.group("Preview")
+        preview, preview_layout = panel.group("View")
         preview_row = QHBoxLayout()
         preview_layout.addLayout(preview_row)
         trial, trial_layout = panel.group("Trial")
@@ -612,6 +611,11 @@ class StereoHandTrackerGUI(QMainWindow):
         self.camera_info_label = QLabel("Cameras: \u2014")
         self.camera_info_label.setStyleSheet("color: #aaa;")
         camera_layout.addWidget(self.camera_info_label)
+        self.auto_exposure_checkbox = QCheckBox("Auto exposure")
+        self.auto_exposure_checkbox.setChecked(True)
+        self.auto_exposure_checkbox.setToolTip("Adjust exposure from the live images. Holds exposure during recording.")
+        self.auto_exposure_checkbox.toggled.connect(self._set_auto_exposure)
+        camera_layout.addWidget(self.auto_exposure_checkbox)
         # Per-camera exposure controls
         exp_title = QLabel("Exposure and 3D selection")
         exp_title.setWordWrap(True)
@@ -741,6 +745,8 @@ class StereoHandTrackerGUI(QMainWindow):
         views_3d_layout.addWidget(self.cb_3d_palm, 1, 1)
 
         self.interactive_3d_checkbox = QCheckBox("Interactive 3D")
+        self.interactive_3d_checkbox.setChecked(True)
+        self.view_3d_panel.set_interactive(True)
         self.interactive_3d_checkbox.setToolTip("Orbit, pan, and zoom the calibrated workspace in metres.")
         self.interactive_3d_checkbox.toggled.connect(lambda checked: select_interactive_view(self, checked))
         display_layout.addWidget(self.interactive_3d_checkbox, 3, 0, 1, 2)
@@ -878,16 +884,17 @@ class StereoHandTrackerGUI(QMainWindow):
         hand_pref_row = QHBoxLayout()
         hand_pref_label = QLabel("Broadcast Hand")
         self.hand_pref_combo = QComboBox()
-        from handtrack.applications._dashboard_modes import SINGLE_HAND_AS_RIGHT
+        from handtrack.applications._dashboard_modes import BOTH_HANDS, SINGLE_HAND_AS_RIGHT
 
-        self.hand_pref_combo.addItems(["Any", "Left", "Right", SINGLE_HAND_AS_RIGHT])
-        self.hand_pref_combo.setToolTip("Use Single hand as Right when showing your right hand by itself. "
+        self.hand_pref_combo.addItems(["Any", "Left", "Right", BOTH_HANDS, SINGLE_HAND_AS_RIGHT])
+        self.hand_pref_combo.setToolTip("Both hands tracks left and right separately in MediaPipe. "
+                                        "Use Single hand as Right for a single right hand. "
                                         "It sends one calibrated hand as Right regardless of the detected label.")
         self.hand_pref_combo.setCurrentText(self.hand_preference)
         self.hand_pref_combo.currentTextChanged.connect(self.on_hand_pref_changed)
         hand_pref_row.addWidget(hand_pref_label)
         hand_pref_row.addWidget(self.hand_pref_combo)
-        udp_layout.addLayout(hand_pref_row)
+        processing_layout.addLayout(hand_pref_row)
         self.remap_checkbox = QCheckBox("Remap hand to slot 0")
         self.remap_checkbox.setChecked(True)
         self.remap_checkbox.toggled.connect(self.on_remap_toggled)
@@ -904,6 +911,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_status = QLabel("Broadcasting: Disabled")
         self.udp_status.setStyleSheet("color: #888;")
         udp_layout.addWidget(self.udp_status)
+        add_view_visibility_buttons(preview_layout, self)
+        self._dashboard_modes.add_device_control(processing_layout)
         for group in (tracking, preview, trial):
             panel.live_layout.addWidget(group)
         from handtrack.applications._workspace_origin_qt import WorkspaceOriginControls
@@ -930,7 +939,11 @@ class StereoHandTrackerGUI(QMainWindow):
     def _on_exposure_changed(self, cam_index, value):
         """Called when an individual camera exposure spinbox changes."""
         if self.tracker and cam_index < self.num_cameras:
-            self.tracker.set_exposure(cam_index, value)
+            try:
+                self.tracker.set_exposure(cam_index, value)
+            except (RuntimeError, ValueError, OSError) as exc:
+                self.camera_info_label.setToolTip(f"Camera {cam_index} exposure: {exc}")
+                return
             print(f"[GUI] Camera {cam_index} exposure -> {value}")
 
     def _on_apply_all_exposure(self):
@@ -938,6 +951,22 @@ class StereoHandTrackerGUI(QMainWindow):
         val = self.exposure_all_spin.value()
         for spin in self.exposure_spinboxes:
             spin.setValue(val)  # triggers _on_exposure_changed per camera
+
+    def _set_auto_exposure(self, enabled):
+        manager = self._capture_manager()
+        if manager is not None:
+            manager.auto_exposure = enabled
+
+    def _refresh_exposure_values(self):
+        manager = self._capture_manager()
+        if manager is None:
+            return
+        for worker, spin in zip(getattr(manager, "workers", ()), self.exposure_spinboxes):
+            exposure = getattr(worker, "capture_settings", {}).get("exposure")
+            if exposure is not None and spin.value() != exposure:
+                blocked = spin.blockSignals(True)
+                spin.setValue(exposure)
+                spin.blockSignals(blocked)
 
     def _on_cam_enabled_toggled(self, cam_index, checked):
         """Called when a per-camera triangulation checkbox changes."""
@@ -983,7 +1012,10 @@ class StereoHandTrackerGUI(QMainWindow):
         self.use_lsl_clock = checked and HAS_LSL_CLOCK
 
     def on_hand_pref_changed(self, value):
+        was_using_regions = self._dashboard_modes.uses_regions
         self.hand_preference = value
+        if was_using_regions != self._dashboard_modes.uses_regions:
+            self._dashboard_modes.changed()
 
     def on_remap_toggled(self, checked):
         self.remap_selected_hand = checked
@@ -1594,7 +1626,7 @@ class StereoHandTrackerGUI(QMainWindow):
         return labels
 
     def _hand_matches_preference(self, label):
-        if self.hand_preference == "Any":
+        if self.hand_preference in ("Any", "Both hands"):
             return True
         return label.lower() == self.hand_preference.lower()
 
@@ -1632,7 +1664,8 @@ class StereoHandTrackerGUI(QMainWindow):
             return
         self._wilor_session = WiLoRCameraSession(
             **self._wilor_options, confidence=self.min_det_spin.value(),
-            exposure=self.default_exposure, max_reprojection_error=self.occlusion_spin.value())
+            max_reprojection_error=self.occlusion_spin.value(),
+            auto_exposure=self.auto_exposure_checkbox.isChecked())
         self._wilor_session.set_inference_enabled(self.inference_checkbox.isChecked())
         self.reset_kalman_filters()
         self.tracker = self._wilor_session
@@ -1824,7 +1857,8 @@ class StereoHandTrackerGUI(QMainWindow):
             if self.show_3d_view and self.analysis_tabs.currentIndex() == 0 and key != self._wilor_3d_key:
                 self.update_3d_view([raw_hands[hand.handedness].joints for hand in hands],
                                     [hand.joints for hand in hands],
-                                    meshes=[hand.vertices for hand in hands], faces=session.faces)
+                                    meshes=[hand.vertices for hand in hands], faces=session.faces,
+                                    camera_counts=[hand.joint_camera_counts for hand in hands])
                 self._wilor_3d_key = key
         else:
             self._wilor_3d_key = None
@@ -1925,9 +1959,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.exposure_grid.addWidget(lbl, row, 1)
             self.exposure_grid.addWidget(spin, row, 2)
 
-        # Apply current exposure spinbox values to each camera
-        for idx in range(min(self.num_cameras, len(self.exposure_spinboxes))):
-            self.tracker.set_exposure(idx, self.exposure_spinboxes[idx].value())
+        self._refresh_exposure_values()
         # Apply current triangulation camera selection
         self.tracker.set_enabled_cameras(set(self.enabled_cameras))
         self._apply_startup_sync()
@@ -1940,10 +1972,12 @@ class StereoHandTrackerGUI(QMainWindow):
             MultiCameraTracker = _get_multi_camera_tracker_class()
             self.tracker = MultiCameraTracker()
             self.tracker.max_reprojection_error = self.occlusion_spin.value()
+            exposure_options = {} if self.auto_exposure_checkbox.isChecked() else {"auto_exposure": False}
             if not self.tracker.initialize_cameras(
                 min_det_conf=self.min_det_spin.value(),
                 min_track_conf=self.min_track_spin.value(),
                 inference_enabled=False,
+                **exposure_options,
             ):
                 self.status_label.setText("Status: Camera init failed")
                 return
@@ -2037,6 +2071,7 @@ class StereoHandTrackerGUI(QMainWindow):
     def update_frame(self):
         """Display the latest available result from the processing thread."""
         self._update_capture_controls()
+        self._refresh_exposure_values()
         if self._wilor_session is not None:
             return self._update_wilor()
         if not self.tracker or self._proc_thread is None:
@@ -2272,7 +2307,8 @@ class StereoHandTrackerGUI(QMainWindow):
                         f"Jitter (raw/filtered): {raw_std:.4f} / {filt_std:.4f}"
                     )
             if self.show_3d_view and self.analysis_tabs.currentIndex() == 0:
-                self.update_3d_view(raw_hands, filtered_hands, masks=masks)
+                self.update_3d_view(raw_hands, filtered_hands, masks=masks,
+                                    camera_counts=[data[4] for data in triangulated_hands_data])
             self.frame_count += 1
             self.frame_label.setText(f"Frames: {self.frame_count}")
             if self.tracker.calibration_available:
@@ -2321,12 +2357,13 @@ class StereoHandTrackerGUI(QMainWindow):
     # ------------------------------------------------------------------ #
     # 3D Visualization
     # ------------------------------------------------------------------ #
-    def update_3d_view(self, raw_hands, filtered_hands, meshes=None, faces=None, *, regions=None, masks=None):
+    def update_3d_view(self, raw_hands, filtered_hands, meshes=None, faces=None, *, regions=None, masks=None, camera_counts=None):
         """Update the interactive workspace or the fixed 3D projections."""
         self.view_3d_panel.remember_frame(raw_hands, filtered_hands, meshes=meshes,
-                                          faces=faces, regions=regions, masks=masks)
+                                          faces=faces, regions=regions, masks=masks,
+                                          camera_counts=camera_counts)
         self.view_3d_panel.scene.set_scene(
-            filtered_hands, masks=masks, regions=regions,
+            filtered_hands, masks=masks, regions=regions, camera_counts=camera_counts,
             raw_hands=raw_hands if self.show_raw_filtered_overlay and meshes is None else None,
             meshes=meshes, faces=faces,
         )

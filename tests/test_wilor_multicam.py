@@ -54,9 +54,9 @@ def test_calibrated_wilor_gui_renders_mesh_and_skeleton(cameras, app, monkeypatc
     window.inference_checkbox.setChecked(True)
     rendered=[]
     original_render=window.update_3d_view
-    def render(raw,filtered,meshes=None,faces=None):
+    def render(raw,filtered,meshes=None,faces=None,**options):
         rendered.append((filtered,meshes,faces))
-        return original_render(raw,filtered,meshes=meshes,faces=faces)
+        return original_render(raw,filtered,meshes=meshes,faces=faces,**options)
     window.update_3d_view=render
     try:
         window.show()
@@ -70,6 +70,7 @@ def test_calibrated_wilor_gui_renders_mesh_and_skeleton(cameras, app, monkeypatc
         # Exercise every projection, including the fifth palm-plane view.
         window.show_3d_top=window.show_3d_front=window.show_3d_side=True
         window.show_3d_iso=window.show_3d_palm=True
+        window.interactive_3d_checkbox.setChecked(False)
         window.show_3d_checkbox.setChecked(True)
         wait_until(lambda: bool(rendered and len(rendered[-1][0])),app)
         assert window.vis_3d_label.pixmap() is not None

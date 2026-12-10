@@ -28,6 +28,9 @@ from dataclasses import asdict
 
 from mavis_track._capture import FrameBuffer, snapshot_batch, snapshots
 from mavis_track._optitrack_runtime import capture_runtime, shutdown_capture_sdks
+from mavis_track._auto_exposure import (
+    AutoExposure, load_optitrack_exposures, optitrack_exposure_profile, save_optitrack_exposures,
+)
 
 import cv2
 import numpy as np
@@ -55,6 +58,9 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Per-camera threaded worker
 # ---------------------------------------------------------------------------
+_DEFAULT_EXPOSURE = object()
+
+
 class CameraWorker(FrameBuffer, threading.Thread):
     """
     Dedicated thread that continuously drains a single camera's buffer
@@ -68,6 +74,7 @@ class CameraWorker(FrameBuffer, threading.Thread):
         self.index = index
         self.name = f"Camera #{index}"
         self.exposure = exposure  # None = let camera auto-manage
+        self.exposure_controller = AutoExposure()
         self.mjpeg_mode = mjpeg_mode
 
         self.running = True
@@ -101,8 +108,8 @@ class CameraWorker(FrameBuffer, threading.Thread):
 
     def set_exposure(self, value):
         """Update exposure at runtime (thread-safe via SDK)."""
-        self.exposure = value
         self.camera.set_exposure(value)
+        self.exposure = value
 
     def stop(self):
         self.running = False
@@ -184,6 +191,8 @@ class CameraWorker(FrameBuffer, threading.Thread):
                         recorder.frame(self.index, img_bgr, metadata)
                 finally:
                     frame_obj.release()
+                if recorder is None and getattr(self.manager, "auto_exposure", False):
+                    self.manager.adjust_exposure(self, img_bgr, received)
             # Drain buffered recording frames immediately; back off on an
             # empty SDK queue or during preview to avoid busy polling.
             if recorder is None or not frame_obj:
@@ -238,18 +247,30 @@ class CameraManager:
 
     def start_all(
         self,
-        exposure=CAMERA_EXPOSURE,
+        exposure=_DEFAULT_EXPOSURE,
         mjpeg_mode=MJPEG_MODE,
         acquisition_rounds: int = 10,
         retry_delay: float = 0.5,
+        *,
+        camera_exposures=None,
+        auto_exposure=None,
     ):
         """Create and start workers while holding the exclusive capture lease."""
         with self._stop_lock:
             if self._shutdown:
                 raise RuntimeError("This camera session is stopped; create a new CameraManager")
-            return self._start_all(exposure, mjpeg_mode, acquisition_rounds, retry_delay)
+            automatic_start = exposure is _DEFAULT_EXPOSURE
+            self._remember_exposure = automatic_start
+            self.auto_exposure = automatic_start if auto_exposure is None else auto_exposure
+            if automatic_start:
+                exposure = CAMERA_EXPOSURE
+                self._exposure_profile = optitrack_exposure_profile()
+                self._last_exposures = load_optitrack_exposures(self._exposure_profile)
+                camera_exposures = {**self._last_exposures, **(camera_exposures or {})}
+            return self._start_all(exposure, mjpeg_mode, acquisition_rounds, retry_delay,
+                                   camera_exposures or {})
 
-    def _start_all(self, exposure, mjpeg_mode, acquisition_rounds, retry_delay):
+    def _start_all(self, exposure, mjpeg_mode, acquisition_rounds, retry_delay, camera_exposures):
         if self.workers:
             return self.workers
 
@@ -287,7 +308,8 @@ class CameraManager:
         try:
             for index in range(self.num_cameras):
                 worker = CameraWorker(
-                    handles[index], index, exposure=exposure, mjpeg_mode=mjpeg_mode
+                    handles[index], index, exposure=camera_exposures.get(index, exposure),
+                    mjpeg_mode=mjpeg_mode
                 )
                 worker.manager = self
                 worker.start()
@@ -462,6 +484,11 @@ class CameraManager:
                 # or shut down the SDK underneath capture still in flight.
                 raise RuntimeError(f"Camera workers did not stop: {alive}")
             self._shutdown = True
+            if getattr(self, "_remember_exposure", False) and self._last_exposures:
+                try:
+                    save_optitrack_exposures(self._exposure_profile, self._last_exposures)
+                except OSError as exc:
+                    print(f"Could not save camera exposure settings: {exc}")
             self.workers.clear()
             self._runtime.release(self)
             print("Camera capture cleanup complete.")
@@ -476,8 +503,29 @@ class CameraManager:
             if not self._shutdown and 0 <= cam_index < len(self.workers):
                 self.workers[cam_index].set_exposure(value)
                 self.workers[cam_index].capture_settings["exposure"] = value
+                if self._remember_exposure:
+                    self._last_exposures[cam_index] = value
                 if self.recorder is not None:
                     self.recorder.event('exposure_changed', camera_index=cam_index, requested_value=value)
+
+    def adjust_exposure(self, worker, frame, timestamp):
+        if not self._stop_lock.acquire(blocking=False):
+            return
+        try:
+            if self._shutdown or not self.auto_exposure or self.recorder is not None or worker.exposure is None:
+                return
+            value = worker.exposure_controller.suggest(frame, worker.exposure, timestamp)
+            if value != worker.exposure:
+                try:
+                    worker.set_exposure(value)
+                except (RuntimeError, ValueError, OSError) as exc:
+                    worker.capture_settings["auto_exposure_error"] = str(exc)
+                    return
+                worker.capture_settings["exposure"] = value
+                if self._remember_exposure:
+                    self._last_exposures[worker.index] = value
+        finally:
+            self._stop_lock.release()
 
     def _illumination_camera(self, cam_index):
         if self._shutdown:

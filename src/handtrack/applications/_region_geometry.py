@@ -17,7 +17,7 @@ class BodyPoseSmoother:
     def __init__(self):
         self.previous = None
 
-    def apply(self, observations):
+    def apply(self, observations, time_constant=.10):
         body = next((obs for obs in observations if obs.region == "body"), None)
         previous = self.previous
         if (body is not None and previous is not None and body.timestamp is not None and previous.timestamp is not None
@@ -26,7 +26,7 @@ class BodyPoseSmoother:
             if 0. <= dt <= .25:
                 points = body.points.copy()
                 shared = body.valid & previous.valid
-                alpha = -np.expm1(-dt / .10)
+                alpha = -np.expm1(-dt / time_constant)
                 points[shared] = previous.points[shared] + alpha * (points[shared] - previous.points[shared])
                 smoothed = replace(body, points=points)
                 observations = tuple(smoothed if obs is body else obs for obs in observations)
@@ -78,8 +78,9 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
             rays.append(ray / np.linalg.norm(ray, axis=1, keepdims=True))
             valid.append(mask & np.isfinite(normalized).all(axis=1))
             projections.append(tracker.projection_matrices[index])
-        points = _triangulate(np.asarray(pixels), np.asarray(valid), np.asarray(projections),
-                              np.asarray(rays), tracker.max_reprojection_error)
+        points, residuals = triangulate_consensus(
+            np.asarray(pixels), np.asarray(valid), np.asarray(projections), np.asarray(rays),
+            tracker.max_reprojection_error)
         accepted = np.isfinite(points).all(axis=1)
         if accepted.any():
             region = part[0]
@@ -87,7 +88,8 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
             key = ("mediapipe", "rig", part[1]) if region == "hand" else ("mediapipe", "rig", region)
             reconstructed.append(LandmarkObservation(
                 key, f"Calibrated rig · {name} · 3D", region, "Calibrated camera-0 rig axes; metres",
-                "m", max(times[source] for source in views), points, accepted, key))
+                "m", max(times[source] for source in views), points, accepted, key,
+                camera_counts=np.isfinite(residuals).sum(axis=0)))
     return tuple(reconstructed)
 
 

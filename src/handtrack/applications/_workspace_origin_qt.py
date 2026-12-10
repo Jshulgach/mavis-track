@@ -146,6 +146,8 @@ class WorkspaceOriginControls(QWidget):
                     self.fingerprint = hashlib.sha256(self.path.read_bytes()).hexdigest()
                     workspace = load_workspace(self.sidecar, self.fingerprint)
                     self.scene.set_workspace(workspace)
+                    if workspace is not None and getattr(self.owner, "show_3d_view", False):
+                        self.owner.view_3d_panel.redraw(self.owner.update_3d_view)
                     self.status.setText("Workspace origin loaded." if workspace else
                                         "Place the ChArUco board flat in view of two cameras.")
                 except (OSError, ValueError, KeyError, TypeError) as exc:

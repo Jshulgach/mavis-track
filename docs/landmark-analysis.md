@@ -5,6 +5,14 @@ Start the selected cameras, choose an inference model and regions, enable
 inference, then open **Landmark tracker**. Switching tabs preserves capture and
 inference.
 
+With **Hands** selected, choose **Both hands** in **Settings → Inference and
+smoothing** to track left and right together. Each hand needs usable views
+from at least two calibrated cameras for 3D reconstruction.
+
+When **Body** is selected, **Body smoothing** controls the response of the
+calibrated body landmarks. It defaults to 180 ms. Higher values reduce jitter
+and add lag. Use **Person** selection if the cameras see more than one person.
+
 Choose a **Signal** (per-camera or calibrated rig), then a **Landmark**.
 Hand joints and body landmarks have names; face landmarks use indexed entries
 with a few descriptive aliases. Type into the landmark box to search and select
@@ -17,12 +25,25 @@ Neither action starts recording or changes camera capture.
 
 ## Interactive 3D workspace
 
-Use the camera and cube buttons at the upper right of the dashboard to show
+Enable **Camera support** below the interactive viewer to color reconstructed
+joints by contributing views. Amber means two cameras, blue means three, and
+green means four or more. Hover a joint for the exact count. Gray WiLoR joints
+come from the fitted model without an accepted triangulation for that joint.
+
+Use the camera and cube buttons in **Live → View** to show
 or hide the live camera previews and 3D panel. Hiding the previews leaves
 camera capture and inference running.
 
-With rig calibration loaded, turn on **Live → Show 3D** and select
-**Interactive 3D** under **Settings → Display**. By default, the grid and XYZ axes use calibrated
+**Settings → Inference and smoothing** offers Automatic, CPU, and GPU (CUDA)
+for WiLoR. MediaPipe uses the CPU. On OptiTrack, WiLoR device changes take
+effect the next time cameras start.
+
+**Settings → Cameras and calibration** enables auto exposure by default.
+Webcams use their driver’s automatic exposure when supported. OptiTrack
+adjusts from live image brightness and holds the exposure during recording.
+
+With rig calibration loaded, turn on **Live → Show 3D** to open the interactive
+viewer. By default, the grid and XYZ axes use calibrated
 camera-0 coordinates in metres. The origin is the first camera in the saved
 calibration order, and the XZ grid marks the rig reference plane.
 

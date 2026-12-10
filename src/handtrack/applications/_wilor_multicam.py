@@ -40,13 +40,16 @@ class WiLoRCameraSession(threading.Thread):
     """
 
     def __init__(self, *, root=None, device="auto", fast=False, batch_size=2,
-                 confidence=.3, exposure=10, calibration_path=None, max_reprojection_error=8.):
+                 confidence=.3, exposure=None, calibration_path=None, max_reprojection_error=8.,
+                 camera_exposures=None, auto_exposure=True):
         super().__init__(daemon=True, name="WiLoR-multicam")
         self.options = {"root": root, "device": device, "fast": fast,
                         "batch_size": batch_size, "confidence": confidence,
                         "source_id": "optitrack"}
         self.confidence = confidence
         self.exposure = exposure
+        self.camera_exposures = dict(camera_exposures or {})
+        self.auto_exposure = auto_exposure
         self.calibration_available = False
         self.calibration_error = None
         self.calibration_identity_verified = False
@@ -175,7 +178,12 @@ class WiLoRCameraSession(threading.Thread):
                 return
             if manager.num_cameras < 1:
                 raise RuntimeError("No OptiTrack cameras detected")
-            manager.start_all(exposure=self.exposure)
+            exposure_options = {"camera_exposures": self.camera_exposures} if self.camera_exposures else {}
+            if self.exposure is not None:
+                exposure_options["exposure"] = self.exposure
+            if not self.auto_exposure:
+                exposure_options["auto_exposure"] = False
+            manager.start_all(**exposure_options)
             manager.wait_ready()
             try:
                 from mavis_track.calibration import load_camera_calibration

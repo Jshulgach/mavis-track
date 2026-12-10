@@ -149,6 +149,9 @@ class MultiCameraTracker:
         min_det_conf=MIN_DETECTION_CONFIDENCE,
         min_track_conf=MIN_TRACKING_CONFIDENCE,
         inference_enabled=True,
+        *,
+        camera_exposures=None,
+        auto_exposure=None,
     ) -> bool:
         """
         Start CameraManager, create per-camera MediaPipe detectors,
@@ -171,7 +174,10 @@ class MultiCameraTracker:
             self.cleanup()
             return False
 
-        self.cam_mgr.start_all()
+        exposure_options = {"camera_exposures": camera_exposures} if camera_exposures else {}
+        if auto_exposure is not None:
+            exposure_options["auto_exposure"] = auto_exposure
+        self.cam_mgr.start_all(**exposure_options)
         if hasattr(self.cam_mgr, "wait_ready"):
             self.cam_mgr.wait_ready()
         self.camera_ids = list(getattr(self.cam_mgr, "camera_indices", range(self.num_cameras)))

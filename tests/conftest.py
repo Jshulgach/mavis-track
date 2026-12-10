@@ -6,6 +6,7 @@ import pytest
 def isolated_webcam_profile(monkeypatch, tmp_path):
     """Each test opts into saved settings explicitly, never the operator's file."""
     monkeypatch.setenv("MAVIS_WEBCAM_PROFILE", str(tmp_path / "webcam-settings.json"))
+    monkeypatch.setenv("MAVIS_OPTITRACK_EXPOSURE_PROFILE", str(tmp_path / "optitrack-exposure.json"))
 
 
 @pytest.fixture(scope="session")

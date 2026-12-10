@@ -128,14 +128,14 @@ class ViewVisibilityButton(QToolButton):
 def add_view_visibility_buttons(layout, owner):
     row = QHBoxLayout()
     row.setSpacing(4)
-    row.addStretch()
     owner.camera_view_button = ViewVisibilityButton(owner.camera_preview_checkbox, "live camera views", camera=True)
     owner.reconstruction_view_button = ViewVisibilityButton(owner.show_3d_checkbox, "3D view")
     owner.camera_view_button.clicked.connect(
         lambda checked: owner.analysis_tabs.setCurrentIndex(0) if checked else None)
     row.addWidget(owner.camera_view_button)
     row.addWidget(owner.reconstruction_view_button)
-    layout.insertLayout(0, row)
+    row.addStretch()
+    layout.addLayout(row)
 
 
 class DashboardControls(QFrame):

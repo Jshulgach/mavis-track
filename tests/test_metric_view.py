@@ -38,7 +38,7 @@ def test_metric_projection_and_mouse_camera_controls(app):
         app.processEvents()
         assert not scene.grab().isNull()
         drag(Qt.LeftButton)
-        assert scene.yaw != 0. and scene.pitch != 0.
+        np.testing.assert_allclose([scene.yaw, scene.pitch], [.27, -.18])
         before = scene.center.copy()
         drag(Qt.RightButton)
         assert not np.allclose(before, scene.center)
@@ -54,3 +54,29 @@ def test_metric_projection_and_mouse_camera_controls(app):
         np.testing.assert_allclose(scene.center, points[:2].mean(axis=0))
     finally:
         scene.close()
+
+
+def test_camera_support_overlay_colors_measured_joints(app):
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QLabel
+
+    from handtrack.applications._metric_view import SUPPORT_COLORS, ReconstructionPanel
+
+    panel = ReconstructionPanel(QLabel())
+    panel.resize(500, 400)
+    panel.set_interactive(True)
+    panel.show()
+    try:
+        points = np.array([[-.3, 0., .6], [0., 0., .6], [.3, 0., .6]])
+        scene = panel.scene
+        scene.reset_view()
+        scene.yaw = scene.pitch = 0.
+        scene.set_scene([], regions=[SimpleNamespace(points=points, valid=[True] * 3,
+                                                      region="body", camera_counts=[2, 3, 5])])
+        panel.camera_support_checkbox.click()
+        app.processEvents()
+        screenshot = scene.grab().toImage()
+        for (x, y), color in zip(scene.project(points), SUPPORT_COLORS[1:]):
+            assert screenshot.pixelColor(round(x), round(y)) == QColor(color)
+    finally:
+        panel.close()

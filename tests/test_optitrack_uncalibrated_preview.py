@@ -202,7 +202,7 @@ def test_gui_preview_renders_without_3d_then_enables_it_after_calibration(monkey
         assert 'ready' in window.calibration_label.text()
         window.show_3d_checkbox.setChecked(True)
         app.processEvents()
-        assert window.vis_3d_label.isVisible()
+        assert window.view_3d_panel.scene.isVisible()
         assert any(kind=='landmarks' and hands for kind,hands in recorded)
     finally:
         window.close()

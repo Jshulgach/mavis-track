@@ -360,6 +360,7 @@ def test_region_reconstruction_rejects_weak_matches_and_uses_physical_source_ids
     assert len(reconstructed) == 1
     body = reconstructed[0]
     np.testing.assert_array_equal(body.valid, [True, False, False, False])
+    np.testing.assert_array_equal(body.camera_counts, [2, 0, 0, 0])
     np.testing.assert_allclose(body.points[0], expected[0], atol=1e-6)
     assert np.isnan(body.points[1:]).all()
     rig._enabled_cameras = {1}
@@ -413,6 +414,9 @@ def test_body_smoothing_preserves_missing_points_and_resets_after_gaps():
     next_body = sample(1.03, [[.1, 0, 0], [np.nan] * 3])
     filtered = smoother.apply((next_body,))[0]
     assert 0 < filtered.points[0, 0] < .04
+    stronger = BodyPoseSmoother()
+    stronger.apply((first,), time_constant=.18)
+    assert 0 < stronger.apply((next_body,), time_constant=.18)[0].points[0, 0] < filtered.points[0, 0]
     assert np.isnan(filtered.points[1]).all() and not filtered.valid[1]
     reacquired = sample(1.06, [[.1, 0, 0], [4, 0, 0]])
     assert smoother.apply((reacquired,))[0].points[1, 0] == 4.
@@ -584,8 +588,23 @@ def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
         app.processEvents()
         assert not window.inference_checkbox.isChecked()
         assert not window.view_3d_panel.isVisible()
+        assert window.auto_exposure_checkbox.isChecked()
+        assert window.inference_device_combo.currentData() == "cpu"
+        assert not window.inference_device_combo.isEnabled()
+        controller = window._dashboard_modes
+        assert not controller.uses_regions
+        window.hand_pref_combo.setCurrentText("Both hands")
+        assert controller.uses_regions
+        assert controller.broadcast_hand_label("Left", 2) == "Left"
+        assert controller.broadcast_hand_label("Right", 2) == "Right"
+        window.hand_pref_combo.setCurrentText("Right")
+        controller.region_checks["pose"].setChecked(True)
+        assert controller.body_smoothing.isEnabled() and controller.body_smoothing.value() == 180
+        controller.region_checks["pose"].setChecked(False)
 
         camera_grid = window.video_widget if backend == "webcam" else window.video_grid
+        assert window.control_panel.live_scroll.isAncestorOf(window.camera_view_button)
+        assert window.control_panel.live_scroll.isAncestorOf(window.reconstruction_view_button)
         assert window.camera_view_button.isChecked() and camera_grid.isVisible()
         window.camera_view_button.click()
         assert not window.camera_preview_checkbox.isChecked()
@@ -599,6 +618,9 @@ def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
         window.reconstruction_view_button.click()
         assert window.show_3d_checkbox.isChecked()
         assert window.view_3d_panel.isVisible()
+        assert window.interactive_3d_checkbox.isChecked()
+        assert window.view_3d_panel.scene.isVisible()
+        window.interactive_3d_checkbox.setChecked(False)
         assert not window.vis_3d_label.pixmap().isNull()
         window.show_3d_checkbox.click()
         assert not window.view_3d_panel.isVisible()
@@ -625,6 +647,36 @@ def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
     finally:
         window.tracker = None
         window.close()
+
+
+@pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
+def test_wilor_device_selection_updates_runtime_options(backend, app):
+    suffix = "mocap_handracker_gui" if backend == "webcam" else "mocap_handtrack_gui"
+    module = importlib.import_module(f"unity_hand_tracking.{backend}.{suffix}")
+    window = module.StereoHandTrackerGUI(model="wilor", wilor_device="cpu")
+    try:
+        combo = window.inference_device_combo
+        assert window.control_panel.settings_scroll.isAncestorOf(combo)
+        assert combo.isEnabled() and combo.currentData() == "cpu"
+        combo.setCurrentIndex(combo.findData("cuda"))
+        assert window._wilor_options["device"] == "cuda"
+        window.model_combo.setCurrentIndex(window.model_combo.findData("mediapipe"))
+        assert not combo.isEnabled() and combo.currentData() == "cpu"
+        window.model_combo.setCurrentIndex(window.model_combo.findData("wilor"))
+        assert combo.isEnabled() and combo.currentData() == "cuda"
+    finally:
+        window.close()
+
+
+def test_auto_exposure_adjusts_dark_feed_and_waits_for_fresh_frames():
+    from mavis_track._auto_exposure import AutoExposure
+
+    controller = AutoExposure()
+    dark = np.full((48, 64, 3), 30, dtype=np.uint8)
+    bright = np.full_like(dark, 250)
+    assert controller.suggest(dark, 50, 1.) == 125
+    assert controller.suggest(dark, 125, 1.1) == 125
+    assert controller.suggest(bright, 125, 1.2) < 125
 
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
@@ -669,6 +721,7 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
         checks["pose"].setChecked(True)
         checks["hands"].setChecked(False)
         assert window.show_3d_checkbox.isEnabled()
+        window.interactive_3d_checkbox.setChecked(False)
         window.show_3d_checkbox.setChecked(True)
         assert controller.worker is None  # Choosing a mode does not enable it.
         models.gate = threading.Event()

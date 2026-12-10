@@ -2,6 +2,13 @@
 
 Launch `mavis-track gui --backend optitrack`. The controls are independent:
 
+OptiTrack capture uses automatic exposure by default in the dashboard and in
+headless capture. Exposure is held during recording. After a clean stop,
+OptiTrack saves exposure values by camera index and restores them at the next
+start. For a fixed headless exposure, pass `--exposure`. Webcam capture uses
+driver auto exposure where supported, with saved webcam exposure modes taking
+precedence on startup.
+
 1. In **Live**, leave **Inference** unchecked (the default) before **Start Cameras** for a camera-only session.
    Camera startup then does not initialize MediaPipe detectors or load WiLoR
    weights. Inference can be enabled or disabled while capture continues. An

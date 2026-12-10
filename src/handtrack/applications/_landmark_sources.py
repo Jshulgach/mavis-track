@@ -30,6 +30,7 @@ class LandmarkObservation:
     points: np.ndarray
     valid: np.ndarray
     identity: tuple
+    camera_counts: np.ndarray | None = None
 
 
 def landmark_names(region, count):

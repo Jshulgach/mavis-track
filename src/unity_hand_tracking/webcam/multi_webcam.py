@@ -292,8 +292,14 @@ class CameraWorker(FrameBuffer, threading.Thread):
                 self._settings.update(capabilities=info.get("controls", {}),
                                       device_path=info.get("device_path", ""),
                                       device_name=info.get("name", ""))
-        if self.initial_settings:
-            self._apply(self.initial_settings)
+        settings = dict(self.initial_settings)
+        exposure_capability = info.get("controls", {}).get("exposure", {})
+        auto_supported = exposure_capability.get("auto", initial_actual.get("auto_exposure") is not None)
+        if (self.exposure is None and not {"auto_exposure", "exposure"} & settings.keys()
+                and auto_supported and not exposure_capability.get("unsupported")):
+            settings["auto_exposure"] = True
+        if settings:
+            self._apply(settings)
         while self.running:
             try:
                 settings, dialog = self.commands.get_nowait()

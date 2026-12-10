@@ -171,8 +171,9 @@ def test_worker_owns_native_writes_and_expires_old_frames(monkeypatch):
     try:
         assert worker.ready.wait(2)
         assert worker.get_snapshot()[0] is not None
+        previous_revision = worker.settings_snapshot()["revision"]
         worker.set_exposure(-8)
-        wait_for(lambda: worker.settings_snapshot()["revision"] == 1
+        wait_for(lambda: worker.settings_snapshot()["revision"] == previous_revision + 1
                  and not worker.settings_snapshot()["pending"])
         state = worker.settings_snapshot()
         assert state["confirmed"]["exposure"] == -8
@@ -200,11 +201,12 @@ def test_native_camera_limits_reject_out_of_range_without_writing(monkeypatch):
     worker.start()
     try:
         assert worker.ready.wait(2)
+        startup_calls = list(cap.calls)
         with pytest.raises(ValueError, match="steps"):
             worker.set_exposure(10)
         with pytest.raises(ValueError, match="not supported"):
             worker.request_settings({"focus": 5})
-        assert not any(kind == "set" for kind, _, _ in cap.calls)
+        assert cap.calls == startup_calls
     finally:
         worker.stop()
         worker.join(3)

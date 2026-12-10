@@ -84,10 +84,10 @@ def test_landmark_tab_draws_live_motion_and_keeps_capture_while_switching(backen
         window.resize(1000, 700)
         window.show_3d_checkbox.setEnabled(True)
         window.show_3d_checkbox.setChecked(True)
-        assert window.vis_3d_label.isVisible()
+        assert window.view_3d_panel.scene.isVisible()
         window.analysis_tabs.setCurrentIndex(1)
         app.processEvents()
-        assert not window.vis_3d_label.isVisible()
+        assert not window.view_3d_panel.isVisible()
         assert window.tracker.cam_mgr is manager
         for index in range(10):
             panel.observe([observation(10+index*.025)])
@@ -126,7 +126,7 @@ def test_landmark_tab_draws_live_motion_and_keeps_capture_while_switching(backen
         assert panel._point is None
         window.analysis_tabs.setCurrentIndex(0)
         app.processEvents()
-        assert window.vis_3d_label.isVisible()
+        assert window.view_3d_panel.scene.isVisible()
         assert window.tracker.cam_mgr is manager
     finally:
         window.tracker = None
