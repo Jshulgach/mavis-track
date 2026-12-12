@@ -1,5 +1,11 @@
 # Changelog
 
+## mavis-track 0.3.2
+
+- Flag stalled webcam feeds and show zero received FPS while frames are missing.
+- Restart one webcam from its preview tile using its current video settings.
+  Other feeds keep running.
+
 ## mavis-track 0.3.1
 
 - Restore fresh installs on Intel Macs with MediaPipe Solutions 0.10.15.

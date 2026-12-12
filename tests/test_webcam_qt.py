@@ -175,6 +175,42 @@ def wait_for(app, predicate):
         time.sleep(.005)
 
 
+def test_live_camera_settings_marks_stalled_tile_and_restarts_only_that_source(app, monkeypatch):
+    from threading import get_ident
+
+    from unity_hand_tracking.webcam import multi_webcam
+
+    manager = Manager()
+    monkeypatch.setattr(multi_webcam, "camera_inventory", lambda backend: (backend, []))
+    issues = {2: "stalled"}
+    calls = []
+
+    def restart(source):
+        calls.append((source, get_ident()))
+        issues.clear()
+
+    manager.camera_issues = lambda: dict(issues)
+    manager.restart_camera = restart
+    dialog = WebcamSetupDialog(manager=manager, geometry_locked=True)
+    dialog.show()
+    try:
+        assert "Stalled" in dialog._labels_by_source[2].text()
+        assert dialog._labels_by_source[1].pixmap() is not None
+        button = dialog._restart_by_source[2]
+        manager.recorder = object()
+        dialog.poll()
+        assert not button.isEnabled()
+        manager.recorder = None
+        dialog.poll()
+        button.click()
+        wait_for(app, lambda: dialog._future is None)
+        assert len(calls) == 1 and calls[0][0] == 2 and calls[0][1] != get_ident()
+        assert dialog.status.text() == "Camera restarted."
+        assert dialog._labels_by_source[2].pixmap() is not None
+    finally:
+        dialog.reject()
+
+
 @pytest.fixture
 def selectable_dialog(app, monkeypatch):
     import handtrack.applications._webcam_qt as ui

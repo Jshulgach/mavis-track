@@ -21,6 +21,7 @@ from mavis_track._webcam_settings import (
     GEOMETRY_KEYS,
     apply_settings,
     backend_name,
+    geometry_signature,
     load_profile,
     open_webcam,
     read_settings,
@@ -138,7 +139,7 @@ class CameraWorker(FrameBuffer, threading.Thread):
         self.recorder = None
         self.settings_revision = 0
         self._settings = {"actual": {}, "confirmed": {}, "errors": {}, "backend": "",
-                          "pending": False, "measured_fps": 0., "revision": 0,
+                          "pending": False, "revision": 0,
                           "capabilities": {}, "device_path": "", "device_name": "",
                           "requested": {}, "unverified": {}}
         self._discard = 0
@@ -147,17 +148,43 @@ class CameraWorker(FrameBuffer, threading.Thread):
         self._expected_mode = None
         self._native_modes = {}
         self._received = deque(maxlen=120)
+        self._waiting_since = time.perf_counter()
 
     def get_resolution(self):
         return self.width, self.height
 
     def settings_snapshot(self):
         with self.lock:
-            return copy.deepcopy(dict(self._settings, source=self.cam_index,
-                                      status=self.status, error=self.error))
+            status = self._capture_status(time.perf_counter())
+            fps = 0.
+            if status == "streaming" and len(self._received) > 1:
+                fps = (len(self._received) - 1) / max(self._received[-1] - self._received[0], .001)
+            actual = self._settings["actual"]
+            if self.frame_timestamp is not None:
+                actual = dict(actual, width=self.width, height=self.height)
+            return copy.deepcopy(dict(self._settings, source=self.cam_index, status=status,
+                                      actual=actual, measured_fps=fps, error=self.error))
+
+    def _stall_timeout(self):
+        fps = self._settings["actual"].get("fps") or self.initial_settings.get("fps") or 0
+        return max(1., 3. / fps) if fps > 0 else 1.
+
+    def _capture_status(self, now):
+        if self.status in ("failed", "restarting"):
+            return self.status
+        last = self.frame_timestamp if self.frame_timestamp is not None else self._waiting_since
+        return "stalled" if now - last >= self._stall_timeout() else self.status
+
+    def capture_status(self):
+        with self.lock:
+            return self._capture_status(time.perf_counter())
 
     def publish_frame(self, frame):
         super().publish_frame(frame)
+        with self.lock:
+            if self._received and self.frame_timestamp - self._received[-1] >= self._stall_timeout():
+                self._received.clear()
+            self._received.append(self.frame_timestamp)
         recorder = self.recorder
         if recorder is not None and self.frame_timestamp >= recorder.started:
             recorder.frame(self.cam_index, frame, {
@@ -255,10 +282,12 @@ class CameraWorker(FrameBuffer, threading.Thread):
                     self._settings["requested"].pop(manual, None)
             self._settings.update(actual=actual, errors=errors, backend=backend_name(self.cap))
             self.latest_frame, self.frame_timestamp = None, None
+            self.status = "starting"
+            self._waiting_since = time.perf_counter()
+            self._received.clear()
         if "width" in accepted:
             self._expected_mode = (int(accepted["width"]), int(accepted["height"]))
             self._mode_before = {key: before[key] for key in ("width", "height")}
-        self._received.clear()
         self._discard = 4
         self._settle_until = time.perf_counter() + .35
         self.settings_revision += 1
@@ -313,8 +342,9 @@ class CameraWorker(FrameBuffer, threading.Thread):
                         self._settings["errors"] = {"request": str(exc)}
                         self._settings["pending"] = False
             ok, frame = cap.read()
+            if not self.running:
+                break
             if not ok or frame is None:
-                self.status = "waiting"
                 time.sleep(.01)
                 continue
             if self._discard > 0:
@@ -337,7 +367,6 @@ class CameraWorker(FrameBuffer, threading.Thread):
                     continue
                 self._expected_mode = None
             self.publish_frame(frame)
-            self._received.append(time.perf_counter())
             actual = read_settings(cap)
             actual.update(width=self.width, height=self.height)
             actual.update(self._native_modes)
@@ -345,9 +374,7 @@ class CameraWorker(FrameBuffer, threading.Thread):
             with self.lock:
                 self._settings.update(
                     actual=actual, pending=not self.commands.empty() or dialog_open,
-                    revision=self.settings_revision,
-                    measured_fps=((len(self._received) - 1) / max(self._received[-1] - self._received[0], .001)
-                                  if len(self._received) > 1 else 0.))
+                    revision=self.settings_revision)
             time.sleep(.002)
 
 
@@ -706,6 +733,54 @@ class CameraManager:
     def get_settings_snapshot(self):
         return [worker.settings_snapshot() for worker in self.workers]
 
+    def camera_issues(self):
+        states = {worker.cam_index: worker.capture_status() for worker in self.workers}
+        return {source: status for source, status in states.items()
+                if status in ("stalled", "failed", "restarting")}
+
+    def restart_camera(self, source):
+        """Reopen one capture in its existing slot, including during live tracking."""
+        with self._record_lock:
+            if self.recorder is not None:
+                raise RuntimeError("Stop recording before restarting a camera.")
+            worker = next((item for item in self.workers if item.cam_index == source), None)
+            if worker is None:
+                raise ValueError(f"Camera source {source} is not selected.")
+            state = worker.settings_snapshot()
+            settings = self._profile_settings(state)
+            actual = state["actual"]
+            if actual.get("fps"):
+                settings["fps"] = actual["fps"]
+            worker.stop()
+            with worker.lock:
+                worker.status = "restarting"
+            try:
+                worker.join(timeout=3)
+                if worker.is_alive():
+                    raise RuntimeError("The camera driver is still stopping. Check the camera connection and retry.")
+                with worker.lock:
+                    worker.latest_frame, worker.frame_timestamp = None, None
+                replacement = self._start_worker(source, None, settings)
+                if replacement is None:
+                    raise RuntimeError(self.startup_notice([source]))
+                if worker.geometry_locked:
+                    new_state = replacement.settings_snapshot()
+                    if (worker.get_resolution() != replacement.get_resolution()
+                            or actual.get("fourcc") != new_state["actual"].get("fourcc")
+                            or geometry_signature(state) != geometry_signature(new_state)):
+                        replacement.stop()
+                        replacement.join(timeout=3)
+                        if replacement.is_alive():
+                            self._stopping_workers.append(replacement)
+                        raise RuntimeError("The camera reopened with different video or lens settings. "
+                                           "Stop tracking and restore the calibrated camera mode.")
+                    replacement.geometry_locked = True
+            except (RuntimeError, ValueError) as exc:
+                with worker.lock:
+                    worker.status, worker.error = "failed", str(exc)
+                raise
+            self.workers = [replacement if item is worker else item for item in self.workers]
+
     def request_settings(self, indices, settings=None, *, driver_dialog=False):
         if not indices or any(type(i) is not int or not 0 <= i < len(self.workers) for i in indices):
             raise ValueError("Select valid camera rows")
@@ -718,25 +793,27 @@ class CameraManager:
         for worker in self.workers:
             worker.geometry_locked = locked
 
+    @staticmethod
+    def _profile_settings(state):
+        values = dict(state["requested"])
+        actual = state["actual"]
+        values.update(width=int(actual["width"]), height=int(actual["height"]))
+        if actual.get("fourcc") in ("MJPG", "YUY2", "YUYV"):
+            values["fourcc"] = actual["fourcc"]
+        # Preserve observed manual lens settings even when set in the driver dialog.
+        if actual.get("autofocus") == 0 and state["capabilities"].get("focus", {}).get("manual"):
+            values.update(autofocus=False, focus=actual["focus"])
+        if state["capabilities"].get("zoom", {}).get("manual") and actual.get("zoom") is not None:
+            values["zoom"] = actual["zoom"]
+        return values
+
     def save_settings(self):
         states = self.get_settings_snapshot()
         if any(state["pending"] for state in states):
             raise ValueError("Wait for camera settings to settle before saving")
         if any(state["status"] != "streaming" for state in states):
             raise ValueError("Every selected camera must be streaming before saving")
-        cameras = {}
-        for state in states:
-            values = dict(state["requested"])
-            actual = state["actual"]
-            values.update(width=int(actual["width"]), height=int(actual["height"]))
-            if actual.get("fourcc") in ("MJPG", "YUY2", "YUYV"):
-                values["fourcc"] = actual["fourcc"]
-            # Preserve observed manual lens settings even when set in the driver dialog.
-            if actual.get("autofocus") == 0 and state["capabilities"].get("focus", {}).get("manual"):
-                values.update(autofocus=False, focus=actual["focus"])
-            if state["capabilities"].get("zoom", {}).get("manual") and actual.get("zoom") is not None:
-                values["zoom"] = actual["zoom"]
-            cameras[str(state["source"])] = values
+        cameras = {str(state["source"]): self._profile_settings(state) for state in states}
         identities = {str(s["source"]): s["device_path"] for s in states if s["device_path"]}
         backend = ("dshow" if identities and self.backend == "auto" else self.backend)
         save_profile(self.camera_indices, cameras, backend, self.profile_file, identities=identities)

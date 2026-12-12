@@ -310,6 +310,105 @@ def test_reconfigure_failed_new_camera_keeps_healthy_streams(monkeypatch, tmp_pa
         manager.stop_all()
 
 
+def test_stalled_feed_restart_preserves_the_other_camera_and_live_mode(monkeypatch, tmp_path):
+    opened = {}
+    paused = threading.Event()
+    in_read = threading.Event()
+    unpause = threading.Event()
+    wait_in_driver = threading.Event()
+
+    class StallingCapture(Capture):
+        def read(self):
+            if paused.is_set():
+                in_read.set()
+                unpause.wait(5)
+                return False, None
+            return super().read()
+
+    def open_camera(source, backend, *, mode=None):
+        captures = opened.setdefault(source, [])
+        cap = StallingCapture() if source == 4 and len(captures) == 1 else Capture()
+        captures.append(cap)
+        if mode:
+            assert mode["fourcc"] == "MJPG"
+        return cap
+
+    monkeypatch.setattr(multi_webcam, "_open_camera", open_camera)
+    monkeypatch.setattr(multi_webcam, "enumerate_devices", lambda **kwargs: [])
+    manager = multi_webcam.CameraManager([4, 1], backend="dshow", profile=tmp_path / "missing.json")
+    manager.start_all()
+    target, healthy = manager.workers
+    try:
+        target.request_settings({"width": 80, "height": 60, "fps": 15, "fourcc": "MJPG"})
+        wait_for(lambda: target.settings_snapshot()["measured_fps"] > 0
+                 and target.get_resolution() == (80, 60))
+        manager.lock_geometry()
+        paused.set()
+        assert in_read.wait(3)
+        wait_for(lambda: manager.camera_issues() == {4: "stalled"})
+        assert target.settings_snapshot()["measured_fps"] == 0
+        assert manager.get_frames_by_source()[4] is None
+        assert manager.get_frames_by_source()[1] is not None
+        before = healthy.frame_timestamp
+
+        original_join = target.join
+        monkeypatch.setattr(target, "join", lambda timeout: wait_in_driver.set())
+        with pytest.raises(RuntimeError, match="driver is still stopping"):
+            manager.restart_camera(4)
+        assert wait_in_driver.is_set() and len(opened[4]) == 2
+        assert manager.workers == [target, healthy] and manager.camera_issues() == {4: "failed"}
+        monkeypatch.setattr(target, "join", original_join)
+        unpause.set()
+
+        manager.restart_camera(4)
+        replacement = manager.workers[0]
+        assert replacement is not target and manager.workers[1] is healthy
+        assert not target.is_alive() and opened[4][1].released
+        assert len(opened[1]) == 2 and healthy.frame_timestamp > before
+        assert manager.camera_indices == [4, 1] and manager.num_cameras == 2
+        assert replacement.geometry_locked and replacement.get_resolution() == (80, 60)
+        assert replacement.settings_snapshot()["actual"]["fourcc"] == "MJPG"
+        assert replacement.settings_snapshot()["actual"]["fps"] == 15
+        assert not manager.camera_issues()
+    finally:
+        unpause.set()
+        manager.stop_all()
+
+
+def test_restart_refuses_a_changed_calibrated_camera_mode(monkeypatch, tmp_path):
+    opened = []
+
+    def open_camera(source, backend, *, mode=None):
+        cap = Capture()
+        if mode:
+            cap.values[cv2.CAP_PROP_FOURCC] = cv2.VideoWriter_fourcc(*"YUY2")
+            cap.reject.add(cv2.CAP_PROP_FOURCC)
+        opened.append(cap)
+        return cap
+
+    monkeypatch.setattr(multi_webcam, "_open_camera", open_camera)
+    monkeypatch.setattr(multi_webcam, "enumerate_devices", lambda **kwargs: [])
+    manager = multi_webcam.CameraManager([0], backend="dshow", profile=tmp_path / "missing.json")
+    manager.start_all()
+    manager.lock_geometry()
+    try:
+        old = manager.workers[0]
+        manager.recorder = object()
+        try:
+            with pytest.raises(RuntimeError, match="Stop recording"):
+                manager.restart_camera(0)
+            assert old.is_alive()
+        finally:
+            manager.recorder = None
+        with pytest.raises(RuntimeError, match="different video or lens settings"):
+            manager.restart_camera(0)
+        assert opened[-1].released and manager.workers == [old]
+        assert manager.get_frames_by_source() == {0: None}
+        assert manager.camera_issues() == {0: "failed"}
+    finally:
+        manager.stop_all()
+
+
 def test_auto_uses_one_backend_and_first_frame_failure_keeps_other_sources_live(monkeypatch, tmp_path):
     devices = [{"index": i, "name": f"Webcam {i}", "device_path": f"usb-{i}"} for i in range(4)]
     monkeypatch.setattr(multi_webcam, "enumerate_devices", lambda **kwargs: devices)
