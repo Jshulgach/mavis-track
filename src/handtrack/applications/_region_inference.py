@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -11,11 +12,16 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
-from ._landmark_sources import LandmarkObservation, mediapipe_views
+from mavis_track._torso_fallback import LeftShoulderFallback
+
+from ._landmark_sources import BODY_BACKEND_LABELS, LandmarkObservation, mediapipe_views
 from ._person_selection import (
     PersonLock,
+    RTMPoseBoxCache,
     create_person_detector,
     detect_people,
+    detect_rtmo_people,
+    detect_rtmpose_people,
     person_numbers,
     rig_people,
     selected_pixels,
@@ -41,6 +47,7 @@ class RegionPacket:
     person: int | None = None
     person_status: str | None = None
     subject_id: str | None = None
+    left_shoulder_estimate_m: tuple[float, float, float] | None = None
 
 
 def create_mediapipe(mode, detection, tracking):
@@ -52,6 +59,19 @@ def create_mediapipe(mode, detection, tracking):
 def create_wilor(options, progress):
     from mavis_track.wilor import WiLoRMultiViewTracker
     return WiLoRMultiViewTracker(**options, progress=progress, source_id="dashboard")
+
+
+def create_rtmpose(model_path, detector_path, detection):
+    from mavis_track.rtmpose import RTMPoseTracker
+
+    return RTMPoseTracker(model_path, layout="halpe_26", detector_path=detector_path,
+                          detection_threshold=detection)
+
+
+def create_rtmo(model_path, detection):
+    from mavis_track.rtmo import RTMOTracker
+
+    return RTMOTracker(model_path, detection_threshold=detection)
 
 
 class RegionInferenceWorker(threading.Thread):
@@ -72,22 +92,43 @@ class RegionInferenceWorker(threading.Thread):
         self._models = {}
         self._model_person = None
         self._wilor = None
+        self._rtmpose = None
+        self._rtmo = None
         self._pool = None
         self._person_detectors = []
+        self._rtmpose_box_caches = defaultdict(RTMPoseBoxCache)
         self._person_request = (0, None)
 
     def configure(self, *, enabled, model="mediapipe", regions=("hands",),
                   detection=.5, tracking=.5, wilor_options=None, smooth_body=True,
-                  body_smoothing_seconds=.18, select_person=False):
+                  body_smoothing_seconds=.18, body_filter_method="lowpass", select_person=False,
+                  body_backend="mediapipe", rtmpose_paths=(), rtmpose_person_fallback=False,
+                  rtmo_path=None, estimate_left_shoulder=False):
         regions = tuple(regions)
         if (model not in ("mediapipe", "wilor") or (not regions and not select_person)
                 or set(regions) - {"hands", "pose", "face"} or len(set(regions)) != len(regions)):
             raise ValueError("Unknown inference model or tracking region")
         if model == "wilor" and (regions != ("hands",) or select_person):
             raise ValueError("WiLoR supports hands only; select MediaPipe for body/face")
+        if body_backend not in ("mediapipe", *BODY_BACKEND_LABELS):
+            raise ValueError("Unknown body backend")
+        if body_backend == "rtmpose" and (model != "mediapipe" or "pose" not in regions
+                                          or not select_person or len(rtmpose_paths) != 2):
+            raise ValueError("RTMPose body needs a locked subject and two local ONNX model paths")
+        if body_backend == "rtmo" and (model != "mediapipe" or "pose" not in regions
+                                       or not select_person or not rtmo_path):
+            raise ValueError("RTMO needs a locked subject and a local model path")
+        if rtmpose_person_fallback and body_backend not in BODY_BACKEND_LABELS:
+            raise ValueError("The verified person-lock fallback requires RTMPose or RTMO body tracking")
+        if estimate_left_shoulder and body_backend not in BODY_BACKEND_LABELS:
+            raise ValueError("Left shoulder estimation requires calibrated RTMPose or RTMO body tracking")
+        if body_filter_method not in ("lowpass", "kalman"):
+            raise ValueError("Unknown body filter")
         options = dict(wilor_options or {})
         config = (model, regions, float(detection), float(tracking), tuple(sorted(options.items())),
-                  float(body_smoothing_seconds) if smooth_body else 0., bool(select_person))
+                  float(body_smoothing_seconds) if smooth_body else 0.,
+                  body_backend, tuple(rtmpose_paths), rtmo_path, bool(select_person), bool(rtmpose_person_fallback),
+                  bool(estimate_left_shoulder), body_filter_method if smooth_body else None)
         with self._lock:
             if config == self._config and bool(enabled) == self._enabled:
                 return
@@ -132,6 +173,13 @@ class RegionInferenceWorker(threading.Thread):
         self._model_person = None
         self._close_detectors(self._person_detectors)
         self._person_detectors.clear()
+        self._rtmpose_box_caches.clear()
+        if self._rtmpose is not None:
+            self._close_detectors([self._rtmpose])
+            self._rtmpose = None
+        if self._rtmo is not None:
+            self._close_detectors([self._rtmo])
+            self._rtmo = None
         if self._wilor is not None:
             self._close_detectors([self._wilor])
             self._wilor = None
@@ -154,7 +202,7 @@ class RegionInferenceWorker(threading.Thread):
                     detectors.append(create_mediapipe(region, detection, tracking))
 
     @staticmethod
-    def _mediapipe_view(models, frame, preview=None, pose=None, ownership=None):
+    def _mediapipe_view(models, frame, preview=None, pose=None, ownership=None, body_backend="mediapipe"):
         if frame is None:
             return {}, None, None
         height, width = frame.shape[:2]
@@ -176,7 +224,8 @@ class RegionInferenceWorker(threading.Thread):
             from handtrack.tracker._mediapipe_modes import MediaPipeModeTracker
 
             result = results["pose"] = SimpleNamespace(
-                raw=SimpleNamespace(pose_landmarks=pose), hands=[], faces=[], poses=[pose])
+                raw=SimpleNamespace(pose_landmarks=pose), hands=[], faces=[], poses=[pose],
+                body_backend=body_backend)
             MediaPipeModeTracker.draw(annotated, result)
             MediaPipeModeTracker.draw(overlay, result)
         for region, model in models.items():
@@ -193,19 +242,41 @@ class RegionInferenceWorker(threading.Thread):
             model.draw(overlay, result)
         return results, annotated, overlay
 
-    def _selected_views(self, frames, sources, stamps, regions, lock, detection, tracking):
+    def _selected_views(self, frames, sources, stamps, regions, lock, detection, tracking,
+                        *, rtmpose_person_fallback=False):
         output = [None] * len(frames)
-        if not self._person_detectors:
-            for _ in sources:
-                self._person_detectors.append(create_person_detector())
-        requested = [self._pool.submit(detect_people, detector, frame, i)
-                     for i, (detector, frame) in enumerate(zip(self._person_detectors, frames))]
+        body_backend = "rtmpose" if self._rtmpose is not None else "mediapipe"
+        if self._rtmo is not None:
+            body_backend = "rtmo"
+            requested = [self._pool.submit(detect_rtmo_people, self._rtmo, frame, i)
+                         for i, frame in enumerate(frames)]
+        elif self._rtmpose is None:
+            if not self._person_detectors:
+                for _ in sources:
+                    self._person_detectors.append(create_person_detector())
+            requested = [self._pool.submit(detect_people, detector, frame, i)
+                         for i, (detector, frame) in enumerate(zip(self._person_detectors, frames))]
+        else:
+            # Hands and face use the detected boxes for pixel ownership.
+            reuse_boxes = regions == ("pose",)
+            requested = [
+                self._pool.submit(
+                    detect_rtmpose_people, self._rtmpose, frame, i, stamp=stamp,
+                    box_cache=self._rtmpose_box_caches[source] if reuse_boxes else None)
+                for i, (frame, source, stamp) in enumerate(zip(frames, sources, stamps))
+            ]
         detections = [future.result() for future in requested]
         calibrated = getattr(self.tracker, "calibration_available", False)
         stamp = max(stamp for stamp in stamps if stamp is not None)
-        groups, ambiguous = rig_people(detections, sources, stamps, self.tracker) if calibrated else ([], False)
-        tracks, selected, status = lock.update(groups, stamp, ambiguous=ambiguous,
-                                               visible_count=max(map(len, detections)))
+        groups, ambiguous = (rig_people(detections, sources, stamps, self.tracker,
+                                        check_torso=body_backend in BODY_BACKEND_LABELS)
+                             if calibrated else ([], False))
+        continuation = None
+        if rtmpose_person_fallback and calibrated and not groups and not ambiguous:
+            continuation = lock.continue_with_arms(detections, sources, stamps, self.tracker, stamp)
+        if continuation is None:
+            continuation = lock.update(groups, stamp, ambiguous=ambiguous, visible_count=max(map(len, detections)))
+        tracks, selected, status = continuation
         if selected is not None:
             views, preview_id = tracks[selected][1], selected
         else:
@@ -239,7 +310,7 @@ class RegionInferenceWorker(threading.Thread):
             if models or pose is not None:
                 futures[slot] = self._pool.submit(self._mediapipe_view, models,
                                                   masked if models else frames[slot], frames[slot], pose,
-                                                  owner if models else None)
+                                                  owner if models else None, body_backend)
         for slot, future in futures.items():
             output[slot] = future.result()
         # Inferred views already own their display buffers. Allocate raw-only
@@ -280,6 +351,7 @@ class RegionInferenceWorker(threading.Thread):
         loaded = None
         last_stamps = last_revision = None
         body_filter = BodyPoseSmoother()
+        torso_fallback = LeftShoulderFallback()
         person_lock = PersonLock()
         last_request = 0
         last_person = None
@@ -295,16 +367,22 @@ class RegionInferenceWorker(threading.Thread):
                     self._stop_requested.wait(.02)
                     continue
                 try:
-                    model, regions, detection, tracking, option_items, body_smoothing_seconds, select_person = config
+                    (model, regions, detection, tracking, option_items, body_smoothing_seconds,
+                     body_backend, rtmpose_paths, rtmo_path, select_person, rtmpose_person_fallback,
+                     estimate_left_shoulder, body_filter_method) = config
                     region_names = " + ".join("body" if region == "pose" else region for region in regions)
                     workers = list(self.manager.workers)
                     sources = tuple(worker.cam_index if hasattr(worker, "cam_index") else i
                                     for i, worker in enumerate(workers))
                     parameters = option_items if model == "wilor" else (detection, tracking)
-                    key = (model, sources, parameters, select_person)
+                    selection_key = (select_person, body_backend, rtmpose_paths, rtmo_path)
+                    key = (model, sources, parameters, selection_key)
                     if loaded != key:
-                        if loaded is not None and loaded[-1] != select_person:
+                        if loaded is not None and (loaded[-1] != selection_key
+                                                   or body_backend in BODY_BACKEND_LABELS and loaded[1] != sources):
                             person_lock = PersonLock()
+                        body_filter.reset()
+                        torso_fallback.reset()
                         self._close_models()
                         self._state(revision, f"Loading {model} {region_names}…")
                         if model == "wilor":
@@ -313,6 +391,10 @@ class RegionInferenceWorker(threading.Thread):
                         else:
                             self._pool = ThreadPoolExecutor(max_workers=max(1, min(4, len(sources))),
                                                             thread_name_prefix="region-view")
+                            if body_backend == "rtmpose":
+                                self._rtmpose = create_rtmpose(*rtmpose_paths, detection)
+                            elif body_backend == "rtmo":
+                                self._rtmo = create_rtmo(rtmo_path, detection)
                         loaded, last_stamps = key, None
                         last_person = None
                     if model == "mediapipe" and not select_person:
@@ -325,7 +407,9 @@ class RegionInferenceWorker(threading.Thread):
                             continue
                     if revision != last_revision:
                         last_revision, last_stamps = revision, None
-                        body_filter.previous = None
+                        self._rtmpose_box_caches.clear()
+                        body_filter.reset()
+                        torso_fallback.reset()
                     snapshots = [worker.get_snapshot() for worker in workers]
                     stamps = tuple(stamp if frame is not None else None for frame, stamp in snapshots)
                     if stamps == last_stamps or not any(frame is not None for frame, _ in snapshots):
@@ -352,10 +436,11 @@ class RegionInferenceWorker(threading.Thread):
                     else:
                         if select_person:
                             views, tracks, person, person_status, masks, selected_poses = self._selected_views(
-                                frames, sources, stamps, regions, person_lock, detection, tracking)
+                                frames, sources, stamps, regions, person_lock, detection, tracking,
+                                rtmpose_person_fallback=rtmpose_person_fallback)
                             people = tuple(sorted(tracks))
                             if person != last_person:
-                                body_filter.previous = None
+                                body_filter.reset()
                             last_person = person_lock.selected
                         else:
                             tasks = [
@@ -382,12 +467,19 @@ class RegionInferenceWorker(threading.Thread):
                                                            for slot, stamp in enumerate(stamps))
                                                      if select_person else stamps)
                             reconstructed = reconstruct_regions(observations, sources, reconstruction_stamps, self.tracker)
-                        if body_smoothing_seconds > 0:
-                            reconstructed = body_filter.apply(reconstructed, body_smoothing_seconds)
+                        if body_filter_method == "kalman" or body_smoothing_seconds > 0:
+                            reconstructed = body_filter.apply(
+                                reconstructed, body_smoothing_seconds, method=body_filter_method)
+                    subject_id = f"{person_lock.session}:{person}" if person is not None else None
+                    estimate = None
+                    if estimate_left_shoulder:
+                        body = next((obs for obs in reconstructed if obs.region == "body"), None)
+                        points = np.where(body.valid[:, None], body.points, np.nan) if body is not None else None
+                        estimate = torso_fallback.update(subject_id, body.timestamp if body is not None else None, points)
                     packet = RegionPacket(sources, frames, tuple(annotated), tuple(overlays),
                                           tuple(results), stamps, time.perf_counter(), revision, model,
                                           regions, tuple(observations), reconstructed, people, person, person_status,
-                                          f"{person_lock.session}:{person}" if person is not None else None)
+                                          subject_id, estimate)
                     with self._lock:
                         if revision == self._revision and self._enabled and not self._stop_requested.is_set():
                             self._packet = packet

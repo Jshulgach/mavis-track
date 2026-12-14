@@ -1,6 +1,7 @@
 """Shared dashboard controls for lazy hands/body/face/combined inference."""
 from __future__ import annotations
 
+import os
 import time
 
 import cv2
@@ -14,13 +15,16 @@ from PyQt5.QtWidgets import (
     QLabel,
     QSizePolicy,
     QSpinBox,
+    QToolButton,
     QWidget,
 )
 
 from handtrack.processing._smoothing import finger_bend_angles
 
+from ._landmark_sources import BODY_BACKEND_LABELS
 from ._person_selection import person_numbers
 from ._region_inference import RegionInferenceWorker
+from ._rtmpose_files import choose_rtmo_path, choose_rtmpose_paths, configured_rtmpose_paths
 
 REGION_LABELS = (("hands", "Hands"), ("pose", "Body"), ("face", "Face"))
 SINGLE_HAND_AS_RIGHT = "Single hand as Right"
@@ -39,6 +43,9 @@ class DashboardModes:
         self._last_packet = None
         self._cap_state = None
         self._scene_key = None
+        self._applied_body_backend = "mediapipe"
+        self._rtmpose_paths = configured_rtmpose_paths()
+        self._rtmo_path = os.environ.get("MAVIS_RTMO_MODEL", "")
         self.person_combo = QComboBox()
         self.person_combo.setAccessibleName("Person")
         self.person_combo.setToolTip("Choose one person to isolate. Auto selects only a single visible person.")
@@ -49,7 +56,7 @@ class DashboardModes:
         person_row.addWidget(QLabel("Person"))
         person_row.addWidget(self.person_combo, 1)
         self.region_box = QWidget()
-        self.region_box.setAccessibleName("MediaPipe regions")
+        self.region_box.setAccessibleName("Tracking regions")
         region_layout = QHBoxLayout(self.region_box)
         region_layout.setContentsMargins(0, 0, 0, 0)
         self.region_checks = {}
@@ -60,6 +67,31 @@ class DashboardModes:
             checkbox.toggled.connect(self.changed)
             region_layout.addWidget(checkbox)
             self.region_checks[region] = checkbox
+        self.body_combo = QComboBox()
+        self.body_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.body_combo.setAccessibleName("Body backend")
+        self.body_combo.addItem("MediaPipe", "mediapipe")
+        self.body_combo.addItem("RTMPose", "rtmpose")
+        self.body_combo.addItem("RTMO-s (CUDA)", "rtmo")
+        self.body_combo.setToolTip("Choose the body detector. Hands and face continue to use MediaPipe.")
+        self.body_combo.currentIndexChanged.connect(self._body_changed)
+        self.rtmpose_files = QToolButton()
+        self.rtmpose_files.setText("Model files…")
+        self.rtmpose_files.setAccessibleName("RTMPose model files")
+        self.rtmpose_files.clicked.connect(self._change_body_files)
+        self.rtmpose_person_fallback = QCheckBox("Verified person-lock fallback")
+        self.rtmpose_person_fallback.setToolTip(
+            "Use current arm landmarks for up to 180 ms after a confirmed torso match. "
+            "Two calibrated cameras must still agree on the selected person.")
+        self.rtmpose_person_fallback.toggled.connect(self.changed)
+        self.estimate_left_shoulder = QCheckBox("Estimate missing left shoulder")
+        self.estimate_left_shoulder.setToolTip(
+            "Send a labelled MyoArm estimate for brief left shoulder gaps when recent torso and current rig anchors agree.")
+        self.estimate_left_shoulder.toggled.connect(self.changed)
+        body_backend_row = QHBoxLayout()
+        body_backend_row.addWidget(QLabel("Body backend"))
+        body_backend_row.addWidget(self.body_combo, 1)
+        body_backend_row.addWidget(self.rtmpose_files)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
@@ -68,7 +100,10 @@ class DashboardModes:
         self.details.setTextFormat(Qt.PlainText)
         self.details.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
         layout.addWidget(self.region_box)
+        layout.addLayout(body_backend_row)
         layout.addLayout(person_row)
+        layout.addWidget(self.rtmpose_person_fallback)
+        layout.addWidget(self.estimate_left_shoulder)
         diagnostics.addWidget(self.hint)
         diagnostics.addWidget(self.details)
         owner.model_combo.setToolTip(
@@ -85,6 +120,10 @@ class DashboardModes:
         if self.model == "wilor":
             return ("hands",)
         return tuple(region for region, checkbox in self.region_checks.items() if checkbox.isChecked())
+
+    @property
+    def body_backend(self):
+        return self.body_combo.currentData() if self.model == "mediapipe" and "pose" in self.regions else "mediapipe"
 
     @property
     def uses_regions(self):
@@ -121,7 +160,8 @@ class DashboardModes:
         wilor = self.model == "wilor"
         device_combo = getattr(self.owner, "inference_device_combo", None)
         if device_combo is not None:
-            device = self.owner._wilor_options["device"] if wilor else "cpu"
+            device = self.owner._wilor_options["device"] if wilor else (
+                "cuda" if self.body_backend == "rtmo" else "cpu")
             previous = device_combo.blockSignals(True)
             device_combo.setCurrentIndex(device_combo.findData(device))
             device_combo.blockSignals(previous)
@@ -129,11 +169,25 @@ class DashboardModes:
             device_combo.setToolTip(
                 ("Select the WiLoR compute device. Changes apply when cameras next start."
                  if not self.webcam else "Select the WiLoR compute device.")
-                if wilor else "This dashboard runs MediaPipe inference on the CPU.")
+                if wilor else "RTMO-s uses NVIDIA CUDA. MediaPipe regions use the CPU."
+                if self.body_backend == "rtmo" else "This dashboard runs inference on the CPU.")
         self.region_box.setVisible(not wilor)
+        self.body_combo.setEnabled(not wilor and "pose" in self.regions)
+        backend = self.body_backend
+        person_locked_body = backend in BODY_BACKEND_LABELS
+        self.rtmpose_files.setVisible(person_locked_body)
+        self.rtmpose_files.setAccessibleName(f"{self.body_combo.currentText()} model files")
+        self.rtmpose_person_fallback.setVisible(person_locked_body)
+        self.estimate_left_shoulder.setVisible(person_locked_body)
+        self.person_combo.model().item(0).setEnabled(not person_locked_body)
+        if person_locked_body and self.person_combo.currentData() == "off":
+            self._set_person_auto()
         body_smoothing = getattr(self, "body_smoothing", None)
         if body_smoothing is not None:
-            body_smoothing.setEnabled("pose" in self.regions)
+            self.body_filter.setEnabled("pose" in self.regions)
+            lowpass = self.body_filter.currentData() == "lowpass"
+            body_smoothing.setVisible(lowpass)
+            body_smoothing.setEnabled(lowpass and "pose" in self.regions)
         self.person_combo.setEnabled(not wilor)
         self.owner.model_combo.model().item(self.owner.model_combo.findData("wilor")).setEnabled(
             not self.person_selection)
@@ -143,6 +197,8 @@ class DashboardModes:
             if wilor and self.webcam else
             "WiLoR supports hands only; calibrated fusion requires valid rig calibration."
             if wilor else
+            f"{BODY_BACKEND_LABELS[backend]} uses the person lock and needs two calibrated views for 3D streaming."
+            if person_locked_body else
             "All selected regions can use calibrated 3D when visible in at least two cameras.")
 
     def add_device_control(self, layout):
@@ -157,6 +213,12 @@ class DashboardModes:
         row.addWidget(combo, 1)
         layout.insertLayout(0, row)
         combo.currentIndexChanged.connect(self._device_changed)
+        self.body_filter = QComboBox()
+        self.body_filter.setAccessibleName("Body filter")
+        self.body_filter.addItem("Low-pass", "lowpass")
+        self.body_filter.addItem("Kalman", "kalman")
+        self.body_filter.setToolTip(
+            "Filter calibrated 3D body landmarks. Kalman tracks position and velocity per visible point.")
         self.body_smoothing = QSpinBox()
         self.body_smoothing.setAccessibleName("Body smoothing")
         self.body_smoothing.setRange(0, 600)
@@ -166,15 +228,53 @@ class DashboardModes:
         self.body_smoothing.setValue(180)
         self.body_smoothing.setToolTip("Smoothing for calibrated body landmarks. Higher values reduce jitter and add lag.")
         body_row = QHBoxLayout()
-        body_row.addWidget(QLabel("Body smoothing"))
-        body_row.addWidget(self.body_smoothing, 1)
+        body_row.addWidget(QLabel("Body filter"))
+        body_row.addWidget(self.body_filter, 1)
+        body_row.addWidget(self.body_smoothing)
         layout.insertLayout(1, body_row)
+        self.body_filter.currentIndexChanged.connect(self.apply)
         self.body_smoothing.valueChanged.connect(self.apply)
         self._sync_choices()
 
     def _device_changed(self, _index):
         self.owner._wilor_options["device"] = self.owner.inference_device_combo.currentData()
         if self.webcam:
+            self.changed()
+
+    def _set_person_auto(self):
+        blocked = self.person_combo.blockSignals(True)
+        self.person_combo.setCurrentIndex(self.person_combo.findData("auto"))
+        self.person_combo.blockSignals(blocked)
+        if self.worker is not None:
+            self.worker.choose_person(None)
+
+    def _choose_rtmpose_files(self):
+        paths = choose_rtmpose_paths(self.owner, self._rtmpose_paths)
+        if paths is None:
+            return False
+        self._rtmpose_paths = paths
+        return True
+
+    def _choose_rtmo_file(self):
+        path = choose_rtmo_path(self.owner, self._rtmo_path)
+        if not path:
+            return False
+        self._rtmo_path = path
+        return True
+
+    def _body_changed(self, *_):
+        backend = self.body_combo.currentData()
+        cancelled = ((backend == "rtmpose" and not all(self._rtmpose_paths) and not self._choose_rtmpose_files())
+                     or (backend == "rtmo" and not self._rtmo_path and not self._choose_rtmo_file()))
+        if cancelled:
+            self.body_combo.setCurrentIndex(self.body_combo.findData(self._applied_body_backend))
+            return
+        self.changed()
+
+    def _change_body_files(self, *_):
+        choose_file = self._choose_rtmo_file if self.body_backend == "rtmo" else self._choose_rtmpose_files
+        if choose_file():
+            self._set_person_auto()
             self.changed()
 
     def _person_changed(self, *_):
@@ -204,6 +304,11 @@ class DashboardModes:
     def changed(self, *_):
         if hasattr(self.owner, "_landmarks"):
             self.owner._landmarks.reset("Tracking selection changed; waiting for observations")
+        backend = self.body_backend
+        if backend != self._applied_body_backend:
+            if self.person_combo.currentData() != "off":
+                self._set_person_auto()
+            self._applied_body_backend = backend
         self._sync_choices()
         self.error = None
         self._last_packet = None
@@ -217,7 +322,7 @@ class DashboardModes:
         self.capabilities()
 
     def capabilities(self):
-        state = (self.model, self.uses_regions, self.rig_available)
+        state = (self.model, self.body_backend, self.uses_regions, self.rig_available)
         if state == self._cap_state:
             return
         self._cap_state = state
@@ -230,7 +335,9 @@ class DashboardModes:
             checkbox.setToolTip(
                 "Choose MediaPipe to use the webcam rig calibration."
                 if not self.supports_rig else
-                "Show calibrated rig 3D for the selected MediaPipe regions."
+                ("Show calibrated rig 3D for the selected tracking regions."
+                 if self.body_backend in BODY_BACKEND_LABELS else
+                 "Show calibrated rig 3D for the selected MediaPipe regions.")
                 if self.rig_available else
                 "Rig 3D is disabled because calibration did not load; see the calibration notice above.")
         if not self.supports_rig:
@@ -286,11 +393,19 @@ class DashboardModes:
             self.worker.start()
         options = dict(getattr(self.owner, "_wilor_options", {}))
         options.setdefault("confidence", self.owner.min_det_spin.value())
+        rtmpose = self.body_backend == "rtmpose"
         self.worker.configure(enabled=True, model=self.model, regions=self.regions,
                               detection=self.owner.min_det_spin.value(),
                               tracking=self.owner.min_track_spin.value(), wilor_options=options,
+                              body_filter_method=self.body_filter.currentData(),
                               body_smoothing_seconds=self.body_smoothing.value() / 1000,
-                              select_person=self.person_selection)
+                              select_person=self.person_selection, body_backend=self.body_backend,
+                              rtmpose_paths=self._rtmpose_paths if rtmpose else (),
+                              rtmo_path=self._rtmo_path if self.body_backend == "rtmo" else None,
+                              rtmpose_person_fallback=(self.body_backend in BODY_BACKEND_LABELS
+                                                       and self.rtmpose_person_fallback.isChecked()),
+                              estimate_left_shoulder=(self.body_backend in BODY_BACKEND_LABELS
+                                                      and self.estimate_left_shoulder.isChecked()))
         self.capabilities()
 
     def start(self):
@@ -338,20 +453,25 @@ class DashboardModes:
         # rig stream on the source receipt clock used by reconstructed points.
         timestamp = max((observation.timestamp for observation in packet.reconstructed
                          if observation.timestamp is not None), default=None)
+        metadata = {}
+        if getattr(packet, "left_shoulder_estimate_m", None) is not None:
+            metadata["left_shoulder_estimate_m"] = packet.left_shoulder_estimate_m
         self.publish_calibrated_pose(packet.reconstructed, timestamp, subject_id=packet.subject_id,
-                                     publish_hand_channels=self.person_selection or self.both_hands)
+                                     publish_hand_channels=self.person_selection or self.both_hands, **metadata)
 
     def broadcast_hand_label(self, label, hand_count):
         if self.owner.hand_preference == SINGLE_HAND_AS_RIGHT:
             return "Right" if hand_count == 1 else None
         return label if self.owner._hand_matches_preference(label) else None
 
-    def publish_calibrated_pose(self, observations, timestamp, *, subject_id=None, publish_hand_channels=False):
+    def publish_calibrated_pose(self, observations, timestamp, *, subject_id=None, publish_hand_channels=False,
+                                left_shoulder_estimate_m=None):
         broadcaster = self.owner.broadcaster
         if not self.rig_available or (broadcaster is None and
                                       not (publish_hand_channels and self.owner.lsl_broadcaster is not None)):
             return
         body = None
+        body_backend = None
         hands = {}
         hand_count = sum(observation.region == "hand" and observation.valid.any() for observation in observations)
         for observation in observations:
@@ -360,6 +480,7 @@ class DashboardModes:
             points = np.where(observation.valid[:, None], observation.points, np.nan)
             if observation.region == "body":
                 body = points
+                body_backend = observation.key[0]
             elif observation.region == "hand":
                 side = self.broadcast_hand_label(observation.key[-1], hand_count)
                 if side in ("Left", "Right"):
@@ -372,6 +493,10 @@ class DashboardModes:
         if broadcaster is not None and (body is not None or hands):
             stamp = timestamp if timestamp is not None else time.perf_counter()
             metadata = {"subject_id": subject_id} if subject_id is not None else {}
+            if body_backend in BODY_BACKEND_LABELS:
+                metadata["body_backend"] = body_backend
+            if left_shoulder_estimate_m is not None:
+                metadata["left_shoulder_estimate_m"] = left_shoulder_estimate_m
             broadcaster.send_rig_pose(self.owner.frame_count, stamp, body, hands, **metadata)
 
     @staticmethod
@@ -468,7 +593,10 @@ class DashboardModes:
         rig_status = ("Calibrated 3D active" if packet.reconstructed else "Rig 3D waiting for matching views"
                       if self.rig_available else "2D per camera")
         self.owner.hands_label.setText(rig_status)
-        self.owner.status_label.setText(packet.person_status or (state + " · per-camera overlays · " + rig_status))
+        status = packet.person_status or (state + " · per-camera overlays · " + rig_status)
+        if getattr(packet, "left_shoulder_estimate_m", None) is not None:
+            status += " · torso estimated"
+        self.owner.status_label.setText(status)
         self.owner.tracked_hand_label.setText("Per-camera counts")
         if self.rig_available and self.owner.show_3d_view and self.owner.analysis_tabs.currentIndex() == 0:
             panel = self.owner.view_3d_panel

@@ -1,11 +1,15 @@
-"""Live preview with selectable MediaPipe or experimental WiLoR inference."""
+"""Live preview with selectable MediaPipe, WiLoR or RTMPose inference."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 import time
 from collections.abc import Sequence
+
+importlib.import_module("mavis_track._mediapipe")
+importlib.import_module("mavis_track.rtmpose").preload_studio_runtime()
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap
@@ -24,6 +28,7 @@ from PyQt5.QtWidgets import (
 from handtrack.tracker import TrackingMode
 
 from ._preview_worker import PreviewWorker
+from ._rtmpose_files import choose_rtmpose_paths, configured_rtmpose_paths
 
 _MODE_LABELS = {
     "Hands": TrackingMode.HANDS,
@@ -41,8 +46,11 @@ class MediaPipeTrackerGUI(QMainWindow):
                  wilor_fast=False) -> None:
         super().__init__()
         self.source = source
-        if model not in ("mediapipe", "wilor"):
-            raise ValueError("model must be mediapipe or wilor")
+        if model not in ("mediapipe", "wilor", "rtmpose"):
+            raise ValueError("Unknown preview model")
+        self._rtmpose_paths = configured_rtmpose_paths()
+        if model == "rtmpose" and (TrackingMode.parse(mode) is not TrackingMode.POSE or not all(self._rtmpose_paths)):
+            raise ValueError("RTMPose preview requires Pose mode and local ONNX model paths")
         if model == "wilor" and TrackingMode.parse(mode) is not TrackingMode.HANDS:
             raise ValueError("WiLoR supports hands only")
         self._model = model
@@ -73,8 +81,9 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.model_combo = QComboBox()
         self.model_combo.addItem("MediaPipe", "mediapipe")
         self.model_combo.addItem("WiLoR", "wilor")
-        self.model_combo.setToolTip("WiLoR integration is experimental; see the setup and validation guide.")
-        self.model_combo.setCurrentIndex(1 if self._model == "wilor" else 0)
+        self.model_combo.addItem("RTMPose", "rtmpose")
+        self.model_combo.setToolTip("WiLoR previews hands. RTMPose previews body pose.")
+        self.model_combo.setCurrentIndex(self.model_combo.findData(self._model))
         self.model_combo.currentIndexChanged.connect(self._change_model)
         controls.addWidget(self.model_combo)
         controls.addWidget(QLabel("Tracking mode"))
@@ -88,7 +97,7 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.mode_combo.setCurrentText(selected_label)
         self.mode_combo.currentTextChanged.connect(self._change_mode)
         controls.addWidget(self.mode_combo)
-        self.mode_combo.setEnabled(self._model != "wilor")
+        self.mode_combo.setEnabled(self._model == "mediapipe")
 
         self.toggle_button = QPushButton("Stop camera")
         self.toggle_button.clicked.connect(self._toggle)
@@ -121,7 +130,10 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.preview.clear()
         self.preview.setText("Starting camera…")
         self.status.setText("Starting…")
-        self.worker = PreviewWorker(self.source, self._mode, model=self._model, **self._wilor_options)
+        options = dict(self._wilor_options)
+        if self._model == "rtmpose":
+            options["rtmpose_paths"] = self._rtmpose_paths
+        self.worker = PreviewWorker(self.source, self._mode, model=self._model, **options)
         self.worker.start()
         self.timer.start(16)
         self.toggle_button.setEnabled(True)
@@ -160,18 +172,28 @@ class MediaPipeTrackerGUI(QMainWindow):
         except Exception as exc:  # noqa: BLE001 - Report driver/setup failures without closing Studio.
             self.status.setText(f"Camera setup: {exc}")
         self.camera_settings_button.setEnabled(True)
-        self.mode_combo.setEnabled(self._model != "wilor")
+        self.mode_combo.setEnabled(self._model == "mediapipe")
         self.model_combo.setEnabled(True)
         self._start()
 
     def _change_model(self, *_):
-        self._model = self.model_combo.currentData()
-        if self._model == "wilor":
-            self._mode = TrackingMode.HANDS
-            self.mode_combo.blockSignals(True)
-            self.mode_combo.setCurrentText("Hands")
-            self.mode_combo.blockSignals(False)
-        self.mode_combo.setEnabled(self._model != "wilor")
+        model = self.model_combo.currentData()
+        if model == "rtmpose" and not all(self._rtmpose_paths):
+            paths = choose_rtmpose_paths(self, self._rtmpose_paths)
+            if paths is None:
+                previous = self.model_combo.blockSignals(True)
+                self.model_combo.setCurrentIndex(self.model_combo.findData(self._model))
+                self.model_combo.blockSignals(previous)
+                return
+            self._rtmpose_paths = paths
+        self._model = model
+        if model in ("wilor", "rtmpose"):
+            label = "Hands" if model == "wilor" else "Pose"
+            self._mode = _MODE_LABELS[label]
+            previous = self.mode_combo.blockSignals(True)
+            self.mode_combo.setCurrentText(label)
+            self.mode_combo.blockSignals(previous)
+        self.mode_combo.setEnabled(self._model == "mediapipe")
         if self.worker is not None:
             self._restart_requested = True
             self._stop()
@@ -215,7 +237,7 @@ class MediaPipeTrackerGUI(QMainWindow):
             self.timer.stop()
             self.toggle_button.setText("Start camera")
             self.toggle_button.setEnabled(True)
-            self.mode_combo.setEnabled(self._model != "wilor")
+            self.mode_combo.setEnabled(self._model == "mediapipe")
             self.model_combo.setEnabled(True)
             self.preview.clear()
             message = error or ("Source ended or camera disconnected. Start to retry."
@@ -253,13 +275,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[mode.value for mode in TrackingMode],
         default=TrackingMode.HANDS.value,
     )
-    parser.add_argument("--model", choices=("mediapipe", "wilor"), default="mediapipe")
+    parser.add_argument("--model", choices=("mediapipe", "wilor", "rtmpose"), default="mediapipe")
     parser.add_argument("--wilor-root", help="official WiLoR source and asset directory")
     parser.add_argument("--wilor-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--wilor-fast", action="store_true", help="CUDA FP16 and depth pruning")
     args = parser.parse_args(argv)
     if args.model == "wilor" and args.mode != "hands":
         parser.error("WiLoR supports hands only; use --mode hands")
+    if args.model == "rtmpose" and (args.mode != "pose" or not all(configured_rtmpose_paths())):
+        parser.error("Use --mode pose and set MAVIS_RTMPOSE_MODEL and MAVIS_RTMPOSE_DETECTOR")
 
     app = QApplication.instance() or QApplication(sys.argv)
     window = MediaPipeTrackerGUI(

@@ -100,7 +100,8 @@ class UDPBroadcaster(DataBroadcaster):
         except Exception as e:
             print(f"UDP Angle Error: {e}")
 
-    def send_rig_pose(self, frame_count, timestamp, body, hands, *, subject_id=None):
+    def send_rig_pose(self, frame_count, timestamp, body, hands, *, subject_id=None, body_backend=None,
+                      left_shoulder_estimate_m=None):
         """Publish a matched, calibrated body/hand batch over local UDP."""
         payload = {
             "schema": "mavis.rig_pose.v1",
@@ -113,6 +114,10 @@ class UDPBroadcaster(DataBroadcaster):
         }
         if subject_id is not None:
             payload["subject_id"] = subject_id
+        if body_backend is not None:
+            payload["body_backend"] = body_backend
+        if left_shoulder_estimate_m is not None:
+            payload["left_shoulder_estimate_m"] = left_shoulder_estimate_m
         try:
             message = json.dumps(_json_values(payload), allow_nan=False, separators=(",", ":"))
             self.socket.sendto(message.encode("utf-8"), ("127.0.0.1", RIG_POSE_PORT))

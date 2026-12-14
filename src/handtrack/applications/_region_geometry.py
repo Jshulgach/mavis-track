@@ -1,38 +1,96 @@
 """Reconstruct dashboard landmarks from time-matched, calibrated camera views."""
 
 from dataclasses import replace
+from itertools import combinations
 
 import cv2
 import numpy as np
 
+from handtrack.processing._kalman_filter import Kalman3D
 from handtrack.processing._triangulation import triangulate_consensus
 from mavis_track._capture import MAX_RECEIPT_SKEW
 
-from ._landmark_sources import LandmarkObservation
+from ._landmark_sources import BODY_BACKEND_LABELS, LandmarkObservation
+
+
+TORSO = (11, 12, 23, 24)
+# Conservative bounds in calibrated metres. Rows and columns follow TORSO.
+_TORSO_SPAN_M = np.array([
+    [0., .80, 1.05, 1.25],
+    [.80, 0., 1.25, 1.05],
+    [1.05, 1.25, 0., .80],
+    [1.25, 1.05, .80, 0.],
+])
+
+
+def rtmpose_torso_inliers(points):
+    """Keep compatible torso anchors when a camera pair gives a false 3D match."""
+    valid = np.isfinite(points).all(axis=1)
+    separation = np.linalg.norm(points[:, None] - points[None, :], axis=-1)
+    conflicts = (separation > _TORSO_SPAN_M) & valid[:, None] & valid[None, :]
+    if not conflicts.any():
+        return valid
+    # Keep anchors common to every largest compatible subset. With only two
+    # contradictory anchors there is no evidence for choosing either one.
+    visible = np.flatnonzero(valid)
+    for count in range(len(visible) - 1, 1, -1):
+        consistent = [set(indices) for indices in combinations(visible, count)
+                      if not conflicts[np.ix_(indices, indices)].any()]
+        if consistent:
+            return np.isin(np.arange(len(points)), list(set.intersection(*consistent)))
+    return np.zeros_like(valid)
 
 
 class BodyPoseSmoother:
     """Filter fresh rig body points while preserving occlusions and timing."""
 
     def __init__(self):
-        self.previous = None
+        self.reset()
 
-    def apply(self, observations, time_constant=.10):
+    def reset(self):
+        self.previous = None
+        self._method = None
+        self._filters = {}
+
+    def apply(self, observations, time_constant=.10, *, method="lowpass"):
+        if method not in ("lowpass", "kalman"):
+            raise ValueError("Unknown body filter")
         body = next((obs for obs in observations if obs.region == "body"), None)
+        if body is None or body.timestamp is None or not np.isfinite(body.timestamp):
+            self.reset()
+            return observations
+
         previous = self.previous
-        if (body is not None and previous is not None and body.timestamp is not None and previous.timestamp is not None
-                and body.points.shape == previous.points.shape):
-            dt = body.timestamp - previous.timestamp
-            if 0. <= dt <= .25:
-                points = body.points.copy()
-                shared = body.valid & previous.valid
-                alpha = -np.expm1(-dt / time_constant)
-                points[shared] = previous.points[shared] + alpha * (points[shared] - previous.points[shared])
-                smoothed = replace(body, points=points)
-                observations = tuple(smoothed if obs is body else obs for obs in observations)
-                body = smoothed
-        self.previous = body
-        return observations
+        dt = body.timestamp - previous.timestamp if previous is not None else None
+        if (previous is None or self._method != method or body.identity != previous.identity
+                or body.points.shape != previous.points.shape or not 0. < dt <= .25):
+            self.reset()
+            previous = None
+            dt = None
+
+        if method == "kalman":
+            # Retain state only for landmarks measured in this frame.
+            points = body.points.copy()
+            active = {}
+            for slot in np.flatnonzero(body.valid & np.isfinite(points).all(axis=1)):
+                estimator = self._filters.get(slot)
+                if estimator is None:
+                    estimator = Kalman3D()
+                points[slot] = estimator.update(points[slot], dt=dt)
+                active[slot] = estimator
+            self._filters = active
+            filtered = replace(body, points=points)
+        elif previous is not None and time_constant > 0:
+            points = body.points.copy()
+            shared = body.valid & previous.valid
+            alpha = -np.expm1(-dt / time_constant)
+            points[shared] = previous.points[shared] + alpha * (points[shared] - previous.points[shared])
+            filtered = replace(body, points=points)
+        else:
+            filtered = body
+        self._method = method
+        self.previous = filtered
+        return tuple(filtered if obs is body else obs for obs in observations)
 
 
 def _triangulate(pixels, valid, projections, rays, threshold):
@@ -54,12 +112,12 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
     newest = max(times.values())
     groups = {}
     for observation in observations:
-        source, *part = observation.key[1:]
+        backend, source, *part = observation.key
         if source in times and newest - times[source] <= MAX_RECEIPT_SKEW and "Unlabelled" not in part:
-            groups.setdefault(tuple(part), {})[source] = observation
+            groups.setdefault((backend, *part), {})[source] = observation
 
     reconstructed = []
-    for part, views in groups.items():
+    for (backend, *part), views in groups.items():
         shapes = {obs.points.shape for obs in views.values()}
         if len(views) < 2 or len(shapes) != 1 or not next(iter(shapes))[0]:
             continue
@@ -81,11 +139,18 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
         points, residuals = triangulate_consensus(
             np.asarray(pixels), np.asarray(valid), np.asarray(projections), np.asarray(rays),
             tracker.max_reprojection_error)
+        if backend in BODY_BACKEND_LABELS and part == ["body"] and len(points) > max(TORSO):
+            torso = np.asarray(TORSO)
+            rejected = torso[~rtmpose_torso_inliers(points[torso])]
+            points[rejected] = np.nan
+            residuals[:, rejected] = np.inf
         accepted = np.isfinite(points).all(axis=1)
         if accepted.any():
             region = part[0]
             name = f"{part[1]} hand" if region == "hand" else region.capitalize()
-            key = ("mediapipe", "rig", part[1]) if region == "hand" else ("mediapipe", "rig", region)
+            if region == "body":
+                name = BODY_BACKEND_LABELS.get(backend, name)
+            key = (backend, "rig", part[1] if region == "hand" else region)
             reconstructed.append(LandmarkObservation(
                 key, f"Calibrated rig · {name} · 3D", region, "Calibrated camera-0 rig axes; metres",
                 "m", max(times[source] for source in views), points, accepted, key,

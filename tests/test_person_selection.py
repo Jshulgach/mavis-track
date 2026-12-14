@@ -6,6 +6,7 @@ import numpy as np
 from handtrack.applications._person_selection import (
     PersonLock,
     PersonView,
+    RTMPoseBoxCache,
     detect_people,
     rig_people,
     selected_pixels,
@@ -149,3 +150,67 @@ def test_tasks_landmark_adapter_keeps_unavailable_confidence_missing():
         assert not point.HasField("visibility") and not point.HasField("presence")
     else:
         assert point.visibility is None and point.presence is None
+
+
+def test_rtmpose_box_cache_only_reuses_a_recent_single_detection_once():
+    from types import SimpleNamespace
+
+    frame = np.zeros((10, 10, 3), np.uint8)
+    cached = RTMPoseBoxCache()
+    single = np.array([[1, 1, 9, 9]])
+    outputs = iter([single, single + 1, single + 2, np.vstack((single, single + 2)),
+                    np.empty((0, 4)), single + 3, single + 4, single + 5])
+    model = SimpleNamespace(detect_boxes=lambda _: next(outputs))
+
+    np.testing.assert_array_equal(cached.detect(model, frame, 1.00), single)
+    np.testing.assert_array_equal(cached.detect(model, frame, 1.06), single)
+    np.testing.assert_array_equal(cached.detect(model, frame, 1.08), single + 1)
+    np.testing.assert_array_equal(cached.detect(model, frame, 1.141), single + 2)
+    assert len(cached.detect(model, frame[:9], 1.15)) == 2
+    assert len(cached.detect(model, frame[:9], 1.16)) == 0
+    np.testing.assert_array_equal(cached.detect(model, frame[:9], 1.17), single + 3)
+    np.testing.assert_array_equal(cached.detect(model, frame[:9], 0.), single + 4)
+    np.testing.assert_array_equal(cached.detect(model, frame[:9], None), single + 5)
+
+
+def test_arm_fallback_preserves_torso_identity_and_confirmation(monkeypatch):
+    from dataclasses import replace
+
+    from handtrack.applications import _person_selection as selection
+
+    points = np.array([[20., 22.], [44., 22.], [25., 45.], [39., 45.]])
+    views = {slot: PersonView(slot, points, np.ones((64, 64)), None, 64) for slot in range(2)}
+    center = np.array([0., 0., 1.6])
+    different_center = center + [.4, 0., 0.]
+    current = views
+    calls = []
+
+    def arm_match(*args, **kwargs):
+        assert kwargs == {"check_torso": True, "arm_assisted": True}
+        calls.append(True)
+        return [(different_center, current)], False
+
+    monkeypatch.setattr(selection, "rig_people", arm_match)
+    lock = PersonLock()
+
+    def continue_at(stamp, detections=None):
+        if detections is None:
+            detections = [[view] for view in current.values()]
+        return lock.continue_with_arms(detections, (2, 7), (stamp, stamp), None, stamp)
+
+    assert continue_at(1.) is None
+    assert not calls
+    _, selected, _ = lock.update([(center, views)], 1., visible_count=1)
+    assert selected is not None
+
+    assert continue_at(1.06, [[views[0], views[0]], [views[1]]]) is None
+    assert not calls
+    current = {0: views[0], 1: replace(views[1], points=points + 8.)}
+    assert continue_at(1.06) is None
+
+    current = {slot: replace(view, points=points + 1.) for slot, view in views.items()}
+    tracks, identity, _ = continue_at(1.18)
+    assert identity == selected and tracks[identity][1] == current
+    np.testing.assert_array_equal(tracks[identity][0], center)
+    assert lock.stamp == 1. and lock.tracks[identity][1] == views
+    assert continue_at(1.181) is None

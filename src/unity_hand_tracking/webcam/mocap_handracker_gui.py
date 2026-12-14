@@ -28,6 +28,8 @@ except Exception as _mp_exc:
     _MP_PRELOAD_OK = False
     _MP_PRELOAD_ERROR = str(_mp_exc)
 
+importlib.import_module("mavis_track.rtmpose").preload_studio_runtime()
+
 import cv2
 import numpy as np
 from PyQt5.QtCore import Qt, QTimer

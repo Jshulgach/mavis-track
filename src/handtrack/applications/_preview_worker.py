@@ -9,6 +9,31 @@ import cv2
 import numpy as np
 
 from handtrack.tracker import MediaPipeModeTracker, TrackingMode
+from handtrack.tracker._mediapipe_modes import TrackingResult
+
+from ._person_selection import detect_rtmpose_people
+from ._region_inference import create_rtmpose
+
+
+class _RTMPosePreview:
+    mode = TrackingMode.POSE
+
+    def __init__(self, paths):
+        self.tracker = create_rtmpose(*paths, .5)
+
+    def set_mode(self, mode):
+        if mode is not self.mode:
+            raise ValueError("RTMPose preview supports body only")
+
+    def process(self, rgb):
+        frame = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        views = detect_rtmpose_people(self.tracker, frame, 0)
+        return TrackingResult(self.mode, poses=[view.landmarks for view in views])
+
+    draw = staticmethod(MediaPipeModeTracker.draw)
+
+    def close(self):
+        self.tracker.close()
 
 
 @dataclass(frozen=True)
@@ -27,15 +52,18 @@ class PreviewWorker(threading.Thread):
     """
 
     def __init__(self, source=0, mode="hands", *, model="mediapipe", wilor_root=None,
-                 wilor_device="auto", wilor_fast=False):
+                 wilor_device="auto", wilor_fast=False, rtmpose_paths=()):
         super().__init__(daemon=True, name="MAVIS-preview")
         self.source = source
-        if model not in ("mediapipe", "wilor"):
-            raise ValueError("model must be mediapipe or wilor")
+        if model not in ("mediapipe", "wilor", "rtmpose"):
+            raise ValueError("Unknown preview model")
+        if model == "rtmpose" and (TrackingMode.parse(mode) is not TrackingMode.POSE or len(rtmpose_paths) != 2):
+            raise ValueError("RTMPose preview requires Pose mode and two local ONNX model paths")
         if model == "wilor" and TrackingMode.parse(mode) is not TrackingMode.HANDS:
             raise ValueError("WiLoR supports hands only")
         self.model = model
         self._wilor_options = {"root": wilor_root, "device": wilor_device, "fast": wilor_fast}
+        self._rtmpose_paths = tuple(rtmpose_paths)
         self._lock = threading.Lock()
         self._stop_requested = threading.Event()
         self._mode = TrackingMode.parse(mode)
@@ -109,6 +137,8 @@ class PreviewWorker(threading.Thread):
             if self.model == "wilor":
                 from ._wilor_preview import WiLoRModeTracker
                 tracker = WiLoRModeTracker(**self._wilor_options)
+            elif self.model == "rtmpose":
+                tracker = _RTMPosePreview(self._rtmpose_paths)
             else:
                 tracker = MediaPipeModeTracker(self._requested_mode)
             rate = float(capture.get(cv2.CAP_PROP_FPS))

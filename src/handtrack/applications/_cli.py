@@ -203,7 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--mode", choices=("hands", "face", "pose", "holistic"), default="hands")
 
     for preview_parser in (gui_parser, demo_parser):
-        preview_parser.add_argument("--model", choices=("mediapipe", "wilor"), default="mediapipe")
+        preview_parser.add_argument("--model", choices=("mediapipe", "wilor", "rtmpose"), default="mediapipe")
         preview_parser.add_argument("--wilor-root", help="official WiLoR source and asset directory")
         preview_parser.add_argument("--wilor-device", choices=("auto", "cpu", "cuda"), default="auto")
         preview_parser.add_argument("--wilor-fast", action="store_true", help="CUDA FP16 and depth pruning")
@@ -490,6 +490,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "gui":
         if args.advanced_hands:
+            if args.model == "rtmpose":
+                parser.error("Select RTMPose from Body backend in the dashboard or use --studio --mode pose")
             if args.source is not None:
                 parser.error("The dashboard selects sources through Choose cameras; use --studio for --source")
         elif selected_backend != "webcam":

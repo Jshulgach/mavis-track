@@ -9,12 +9,17 @@ import numpy as np
 
 from mavis_track._capture import MAX_RECEIPT_SKEW
 
-from ._region_geometry import _triangulate
+from ._region_geometry import TORSO, _triangulate, rtmpose_torso_inliers
 
-TORSO = (11, 12, 23, 24)
+_RTMPOSE_BOX_MAX_AGE = .060
 MAX_PEOPLE = 6
 MAX_LOCK_GAP = 1.5
 PREVIEW_GAP = .5
+_ARM_LOCK_MAX_AGE = .180
+_ARM_MATCH_SLOTS = (13, 14, 15, 16)
+# Indices in the matching array after appending the elbow and wrist slots to TORSO.
+_ARM_SEGMENTS = ((0, 4, .66), (4, 6, .64), (1, 5, .66), (5, 7, .64))
+_ARM_CHAINS = ((0, 4, 6), (1, 5, 7))
 
 
 def person_numbers(people):
@@ -43,6 +48,7 @@ class PersonView:
     mask: np.ndarray
     landmarks: object
     width: int = 0
+    arm_points: np.ndarray | None = None
 
 
 def detect_people(detector, frame, slot):
@@ -66,26 +72,137 @@ def detect_people(detector, frame, slot):
     return views
 
 
-def _pair_center(a, b, pixels, rays, matrices, threshold):
+class RTMPoseBoxCache:
+    """Reuse a single-person crop once while it is still recent for this camera."""
+
+    def __init__(self):
+        self.previous = None
+
+    def detect(self, detector, frame, stamp):
+        previous, self.previous = self.previous, None
+        if stamp is not None and np.isfinite(stamp):
+            if previous is not None:
+                last_stamp, last_shape, boxes = previous
+                if last_shape == frame.shape and 0. < stamp - last_stamp <= _RTMPOSE_BOX_MAX_AGE + 1e-9:
+                    return boxes
+            boxes = detector.detect_boxes(frame)
+            if len(boxes) == 1:
+                self.previous = stamp, frame.shape, boxes
+            return boxes
+        return detector.detect_boxes(frame)
+
+
+def detect_rtmpose_people(detector, frame, slot, *, stamp=None, box_cache=None):
+    """Provide body points and conservative person crops to the existing rig lock."""
+    if frame is None:
+        if box_cache is not None:
+            box_cache.previous = None
+        return []
+    height, width = frame.shape[:2]
+    reduced = cv2.resize(frame, (640, max(1, round(height * 640 / width)))) if width > 640 else frame
+    inference_height, inference_width = reduced.shape[:2]
+    scale = np.array([width / inference_width, height / inference_height])
+    boxes = (detector.detect_boxes(reduced) if box_cache is None else
+             box_cache.detect(detector, reduced, stamp))
+
+    from mavis_track._mediapipe import _landmarks
+    from mediapipe.tasks.python.components.containers.landmark import NormalizedLandmark
+
+    views = []
+    for box in boxes[:MAX_PEOPLE]:
+        body = detector.process(reduced, tuple(box)).mediapipe_body_pixels()
+        torso = body[list(TORSO)] * scale
+        visible = np.isfinite(body).all(axis=1)
+        points = np.where(visible[:, None], body / [inference_width, inference_height], 0.)
+        landmarks = _landmarks([
+            NormalizedLandmark(x=float(x), y=float(y), z=0., visibility=float(valid), presence=float(valid))
+            for (x, y), valid in zip(points, visible)
+        ])
+
+        # YOLOX supplies boxes. selected_pixels excludes overlap with every other
+        # candidate before running hand or face inference for the chosen person.
+        left, top = np.floor(box[:2]).astype(int)
+        right, bottom = np.ceil(box[2:]).astype(int)
+        mask = np.zeros(reduced.shape[:2], dtype=np.float32)
+        mask[top:bottom, left:right] = 1.
+        views.append(PersonView(slot, torso, mask, landmarks, width,
+                                body[list(_ARM_MATCH_SLOTS)] * scale))
+    return views
+
+
+def detect_rtmo_people(detector, frame, slot):
+    """Convert one-stage RTMO boxes and landmarks to rig-lock candidates."""
+    if frame is None:
+        return []
+    from mavis_track._mediapipe import _landmarks
+    from mediapipe.tasks.python.components.containers.landmark import NormalizedLandmark
+
+    height, width = frame.shape[:2]
+    mask_width = min(640, width)
+    mask_height = max(1, round(height * mask_width / width))
+    scale = np.array([mask_width / width, mask_height / height])
+    views = []
+    for box, body in detector.process(frame):
+        left, top = np.maximum(np.floor(box[:2] * scale).astype(int), 0)
+        right, bottom = np.minimum(np.ceil(box[2:] * scale).astype(int), [mask_width, mask_height])
+        if left >= right or top >= bottom:
+            continue
+        visible = np.isfinite(body).all(axis=1)
+        points = np.where(visible[:, None], body / [width, height], 0.)
+        landmarks = _landmarks([
+            NormalizedLandmark(x=float(x), y=float(y), z=0., visibility=float(valid), presence=float(valid))
+            for (x, y), valid in zip(points, visible)
+        ])
+        mask = np.zeros((mask_height, mask_width), dtype=np.float32)
+        mask[top:bottom, left:right] = 1.
+        views.append(PersonView(slot, body[list(TORSO)], mask, landmarks, width,
+                                body[list(_ARM_MATCH_SLOTS)]))
+    return views
+
+
+def _arm_supported_center(rig):
+    """Validate a cropped-body match against a visible arm and torso anchors."""
+    torso = rtmpose_torso_inliers(rig[:len(TORSO)])
+    inliers = np.r_[torso, np.isfinite(rig[len(TORSO):]).all(axis=1)]
+    if not torso.any() or inliers.sum() < 3:
+        return None
+    observed_segments = [(a, b, limit) for a, b, limit in _ARM_SEGMENTS if inliers[a] and inliers[b]]
+    if not observed_segments or any(not .07 <= np.linalg.norm(rig[a] - rig[b]) <= limit
+                                    for a, b, limit in observed_segments):
+        return None
+    if torso.sum() < 2 and not any(inliers[list(chain)].all() for chain in _ARM_CHAINS):
+        return None
+    return rig[:len(TORSO)][torso].mean(axis=0)
+
+
+def _pair_center(a, b, pixels, rays, matrices, threshold, *, check_torso, arm_assisted):
     pair = [a, b]
     xy = np.asarray([pixels[i] for i in pair])
     valid = np.isfinite(xy).all(axis=2)
     shared = valid.all(axis=0).sum()
-    if shared < 2:
+    if shared < (3 if arm_assisted else 2):
         return None
     rig = _triangulate(xy, valid, np.asarray([matrices[i] for i in pair]),
                        np.asarray([rays[i] for i in pair]), threshold)
-    inliers = np.isfinite(rig).all(axis=1)
+    if arm_assisted:
+        return _arm_supported_center(rig)
+    inliers = rtmpose_torso_inliers(rig) if check_torso else np.isfinite(rig).all(axis=1)
     return rig[inliers].mean(axis=0) if inliers.sum() >= max(2, shared - 1) else None
 
 
-def rig_people(detections, sources, stamps, tracker):
+def rig_people(detections, sources, stamps, tracker, *, check_torso=False, arm_assisted=False):
     """Return unique multi-view person groups and an unresolved-identity flag."""
+    if arm_assisted:
+        detections = [[view for view in views if view.arm_points is not None] for views in detections]
+        anchors = {id(view): np.concatenate((view.points, view.arm_points))
+                   for views in detections for view in views}
+    else:
+        anchors = {id(view): view.points for views in detections for view in views}
     indices = {source: index for index, source in enumerate(tracker.camera_ids)
                if tracker._enabled_cameras is None or index in tracker._enabled_cameras}
     usable = {slot: stamp for slot, (source, stamp, views) in enumerate(zip(sources, stamps, detections))
               if source in indices and stamp is not None
-              and any(np.isfinite(view.points).all(axis=1).sum() >= 2 for view in views)}
+              and any(np.isfinite(anchors[id(view)]).all(axis=1).sum() >= 2 for view in views)}
     if len(usable) < 2:
         return [], False
     # Prefer the largest recent synchronized group, even if a faster camera has since published.
@@ -101,9 +218,10 @@ def rig_people(detections, sources, stamps, tracker):
         k = tracker.camera_matrices[index]
         by_slot[slot] = []
         for view in views:
-            if np.isfinite(view.points).all(axis=1).sum() < 2:
+            points = anchors[id(view)]
+            if np.isfinite(points).all(axis=1).sum() < 2:
                 continue
-            undistorted = cv2.undistortPoints(view.points[:, None], k, tracker.dist_coeffs[index])[:, 0]
+            undistorted = cv2.undistortPoints(points[:, None], k, tracker.dist_coeffs[index])[:, 0]
             direction = np.column_stack((undistorted, np.ones(len(undistorted))))
             ray = direction @ tracker.R_matrices[index]
             by_slot[slot].append(len(candidate))
@@ -119,7 +237,8 @@ def rig_people(detections, sources, stamps, tracker):
         for a, b in product(left, right):
             # Torso landmarks from different views are less precise than calibration corners.
             threshold = max(tracker.max_reprojection_error, .012 * min(focal_lengths[a], focal_lengths[b]))
-            center = _pair_center(a, b, pixels, rays, matrices, threshold)
+            center = _pair_center(a, b, pixels, rays, matrices, threshold,
+                                  check_torso=check_torso, arm_assisted=arm_assisted)
             if center is not None:
                 links[frozenset((a, b))] = center
                 neighbors[a].add(b)
@@ -208,6 +327,29 @@ class PersonLock:
             status = "Choose a person to stream" if visible_count > 1 else "Waiting for a person in two views"
             return assigned, None, status
         return assigned, self.selected, f"Person {person_numbers(assigned)[self.selected]} locked"
+
+    def continue_with_arms(self, detections, sources, stamps, tracker, stamp):
+        """Return a transient continuation of a recently confirmed torso lock."""
+        prior = self.tracks.get(self.selected)
+        if (prior is None or self.paused or self.stamp is None
+                or not 0. < stamp - self.stamp <= _ARM_LOCK_MAX_AGE + 1e-9
+                or any(len(views) > 1 for views in detections)):
+            return None
+        groups, ambiguous = rig_people(detections, sources, stamps, tracker, check_torso=True, arm_assisted=True)
+        if ambiguous or len(groups) != 1:
+            return None
+        _, views = groups[0]
+        verified = 0
+        for slot in prior[1].keys() & views.keys():
+            present = views[slot]
+            p, q = prior[1][slot].points, present.points
+            common = np.isfinite(p).all(axis=1) & np.isfinite(q).all(axis=1)
+            if common.sum() >= 2 and np.median(np.linalg.norm(p[common] - q[common], axis=1)) <= .045 * present.width:
+                verified += 1
+        if verified < 2:
+            return None
+        # Do not change the torso track's identity, position, or confirmation time.
+        return {self.selected: (prior[0], views)}, self.selected, "Arm anchors · previous torso identity verified"
 
     @staticmethod
     def _nearby_views(previous, detections):

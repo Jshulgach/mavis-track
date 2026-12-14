@@ -19,6 +19,9 @@ FACE_NAMES = {1: "Nose tip", 4: "Nose", 33: "Eye outer corner", 61: "Mouth corne
               468: "Iris center", 473: "Iris center"}
 
 
+BODY_BACKEND_LABELS = {"rtmpose": "RTMPose body", "rtmo": "RTMO-s body"}
+
+
 @dataclass(frozen=True)
 class LandmarkObservation:
     key: tuple
@@ -109,8 +112,10 @@ def mediapipe_views(frames, results, sources, received_at, *, mode="hands", flip
         if mode in ("pose", "holistic"):
             pose = getattr(raw, "pose_landmarks", None)
             if pose is not None:
-                key = ("mediapipe", source, "body")
-                observations.append(_image(key, f"Camera {source} · Body · 2D", "body", pose, frame, stamp))
+                backend = getattr(result, "body_backend", "mediapipe")
+                key = (backend, source, "body")
+                label = f"Camera {source} · {BODY_BACKEND_LABELS.get(backend, 'Body')} · 2D"
+                observations.append(_image(key, label, "body", pose, frame, stamp))
         if mode in ("face", "holistic"):
             faces = ([getattr(raw, "face_landmarks", None)] if mode == "holistic" else
                      getattr(raw, "multi_face_landmarks", None) or [])

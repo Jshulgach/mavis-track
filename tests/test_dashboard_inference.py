@@ -14,7 +14,7 @@ from handtrack.applications._landmark_sources import (
     LandmarkObservation,
     mediapipe_views,
 )
-from handtrack.applications._person_selection import TORSO, PersonView
+from handtrack.applications._person_selection import TORSO, PersonView, rig_people
 from handtrack.applications._region_geometry import (
     BodyPoseSmoother,
     reconstruct_regions,
@@ -427,6 +427,63 @@ def test_body_smoothing_preserves_missing_points_and_resets_after_gaps():
     assert smoother.apply((after_loss,))[0] is after_loss
 
 
+def test_kalman_uses_capture_time_and_only_observed_body_landmarks():
+    from handtrack.processing._kalman_filter import Kalman3D
+
+    smoother = BodyPoseSmoother()
+    key = ("rtmo", "rig", "body")
+    hand = SimpleNamespace(region="hand")
+    reference = Kalman3D()
+    last = None
+    for stamp, x, other in [(1., 0., .3), (1.02, .01, np.nan), (1.10, .05, .8), (1.12, .08, .9)]:
+        points = np.array([[x, .3, 1.], [other, 0., 1.]])
+        valid = np.isfinite(points).all(axis=1)
+        obs = LandmarkObservation(key, "Body", "body", "Rig", "m", stamp, points, valid, key)
+        result, untouched = smoother.apply((obs, hand), time_constant=0., method="kalman")
+        expected = reference.update(points[0], dt=None if last is None else stamp - last)
+        np.testing.assert_allclose(result.points[0], expected)
+        np.testing.assert_array_equal(result.valid, valid)
+        assert untouched is hand and points[0, 0] == x
+        if stamp == 1.02:
+            assert np.isnan(result.points[1, 0])
+        if stamp == 1.10:
+            assert result.points[1, 0] == other
+        if stamp == 1.12:
+            assert .8 < result.points[1, 0] < .9
+        last = stamp
+
+
+@pytest.mark.parametrize("event", ["gap", "repeat", "rewind", "missing", "invalid_time",
+                                   "new_subject", "reset", "switch"])
+def test_kalman_restarts_on_discontinuities(event):
+    smoother = BodyPoseSmoother()
+    key = ("rtmo", "rig", "body")
+
+    def sample(stamp, x, identity=key):
+        return LandmarkObservation(key, "Body", "body", "Rig", "m", stamp,
+                                   np.array([[x, 0., 1.]]), np.array([True]), identity)
+
+    smoother.apply((sample(1., 0.),), method="kalman")
+    if event == "missing":
+        assert smoother.apply((), method="kalman") == ()
+    elif event == "invalid_time":
+        smoother.apply((sample(np.nan, .1),), method="kalman")
+    elif event == "reset":
+        smoother.reset()
+    elif event == "switch":
+        lowpass = smoother.apply((sample(1.01, .1),), method="lowpass")
+        assert lowpass[0].points[0, 0] == .1
+    stamp = {"gap": 1.26, "repeat": 1., "rewind": .99}.get(event, 1.02)
+    fresh = sample(stamp, .3, ("different",) if event == "new_subject" else key)
+    np.testing.assert_array_equal(smoother.apply((fresh,), method="kalman")[0].points, fresh.points)
+
+
+def test_worker_rejects_unknown_body_filter():
+    worker = inference.RegionInferenceWorker(Manager())
+    with pytest.raises(ValueError, match="body filter"):
+        worker.configure(enabled=True, regions=("pose",), body_filter_method="unknown")
+
+
 @pytest.fixture
 def models(monkeypatch):
     state = SimpleNamespace(created=[], entered=threading.Event(), gate=None, fail=False,
@@ -600,6 +657,12 @@ def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
         window.hand_pref_combo.setCurrentText("Right")
         controller.region_checks["pose"].setChecked(True)
         assert controller.body_smoothing.isEnabled() and controller.body_smoothing.value() == 180
+        assert controller.body_filter.currentData() == "lowpass"
+        controller.body_smoothing.setValue(60)
+        controller.body_filter.setCurrentIndex(controller.body_filter.findData("kalman"))
+        assert controller.body_smoothing.isHidden() and not controller.body_smoothing.isEnabled()
+        controller.body_filter.setCurrentIndex(controller.body_filter.findData("lowpass"))
+        assert not controller.body_smoothing.isHidden() and controller.body_smoothing.value() == 60
         controller.region_checks["pose"].setChecked(False)
 
         camera_grid = window.video_widget if backend == "webcam" else window.video_grid
@@ -1032,3 +1095,172 @@ def test_webcam_calibration_notice_survives_inference_off_and_explains_2d_mode(a
         window.is_running = False
         window.close()
         app.processEvents()
+
+@pytest.mark.parametrize("backend, module_name", [
+    ("webcam", "mocap_handracker_gui"), ("optitrack_cam_py", "mocap_handtrack_gui"),
+])
+@pytest.mark.parametrize("body_backend", ["rtmpose", "rtmo"])
+def test_body_backend_uses_person_lock_and_calibrated_udp(backend, module_name, body_backend, app, monkeypatch):
+    from mavis_track.rtmpose import RTMPoseResult
+
+    cls = importlib.import_module(f"unity_hand_tracking.{backend}.{module_name}").StereoHandTrackerGUI
+    monkeypatch.setattr(cls, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(cls, "stop_udp_broadcast", lambda self: None)
+    monkeypatch.setenv("MAVIS_RTMPOSE_MODEL", "body.onnx")
+    monkeypatch.setenv("MAVIS_RTMPOSE_DETECTOR", "detector.onnx")
+    monkeypatch.setenv("MAVIS_RTMO_MODEL", "rtmo.zip")
+    manager = Manager()
+    matrix = np.array([[60., 0., 32.], [0., 60., 24.], [0., 0., 1.]])
+    offsets = (0., -.25)
+    tracker = camera_rig(manager.camera_indices, [matrix, matrix], offsets)
+    tracker.cam_mgr = manager
+    tri_positions = np.empty((26, 3))
+    tri_positions[:] = [.01, .02, 1.6]
+    tri_positions[[5, 6, 8, 10, 11, 12]] = [[-.18, -.16, 1.6], [.18, -.16, 1.6],
+                                            [.24, .02, 1.54], [.20, .12, 1.40],
+                                            [-.12, .22, 1.6], [.12, .22, 1.6]]
+    valid = np.zeros(26, dtype=bool)
+    valid[[5, 6, 8, 10, 11, 12]] = True
+    stamp = time.perf_counter()
+    snapshots = {}
+    for slot, worker in enumerate(manager.workers):
+        snapshots[worker.cam_index] = (worker.frame, stamp)
+        worker.get_snapshot = lambda worker=worker: snapshots[worker.cam_index]
+    closed = []
+    cropped = threading.Event()
+
+    def fake_rtmpose(model, detector, threshold):
+        assert (model, detector) == ("body.onnx", "detector.onnx")
+        assert 0. <= threshold <= 1.
+        def process(frame, _box):
+            slot = manager.camera_indices.index(int(frame[0, 0, 0]))
+            pixels, _ = cv2.projectPoints(tri_positions, np.zeros(3), np.array([offsets[slot], 0., 0.]),
+                                          matrix, np.zeros(5))
+            current = valid
+            if cropped.is_set():
+                current = np.zeros_like(valid)
+                current[[6, 8, 10, 11 + slot]] = True
+            return RTMPoseResult("halpe_26", pixels[:, 0], np.ones(26), current)
+        return SimpleNamespace(detect_boxes=lambda _: np.array([[4, 3, 62, 46]]),
+                               process=process, close=lambda: closed.append(True))
+
+    def fake_rtmo(model, threshold):
+        assert model == "rtmo.zip"
+        rtmpose = fake_rtmpose("body.onnx", "detector.onnx", threshold)
+        box = np.array([4, 3, 62, 46])
+        return SimpleNamespace(
+            process=lambda frame: [(box, rtmpose.process(frame, box).mediapipe_body_pixels())],
+            close=rtmpose.close,
+        )
+
+    monkeypatch.setattr(inference, "create_rtmpose", fake_rtmpose)
+    monkeypatch.setattr(inference, "create_rtmo", fake_rtmo)
+    window = cls(mode="pose")
+    controller = window._dashboard_modes
+    window.tracker = tracker
+    sent = []
+    window.broadcaster = SimpleNamespace(send_rig_pose=lambda *args, **kwargs: sent.append((args, kwargs)))
+    monkeypatch.setattr(window, "broadcast_landmarks", lambda *_: None)
+    monkeypatch.setattr(window, "broadcast_joint_angles", lambda *_: None)
+
+    def last_packet():
+        if controller.worker is None:
+            return None
+        packet, _, error = controller.worker.snapshot()
+        assert error is None, error
+        return packet
+
+    try:
+        assert controller.body_backend == "mediapipe"
+        assert controller.rtmpose_person_fallback.isHidden()
+        controller.body_combo.setCurrentIndex(controller.body_combo.findData(body_backend))
+        assert not controller.rtmpose_person_fallback.isHidden()
+        assert not controller.rtmpose_person_fallback.isChecked()
+        assert controller.person_selection
+        assert not controller.person_combo.model().item(0).isEnabled()
+        window.is_running = True
+        window.inference_checkbox.setChecked(True)
+        controller.apply()
+        wait_for(last_packet, app)
+        controller.tick()
+
+        packet = last_packet()
+        assert packet.person is not None and len(sent) == 1
+        assert {obs.key[0] for obs in (*packet.observations, *packet.reconstructed)} == {body_backend}
+        args, metadata = sent[0]
+        assert args[1] == stamp and metadata == {"subject_id": packet.subject_id, "body_backend": body_backend}
+        points = args[2]
+        mp_slots = [11, 12, 14, 16, 23, 24]
+        np.testing.assert_allclose(points[mp_slots], tri_positions[[5, 6, 8, 10, 11, 12]], atol=1e-6)
+        assert np.isnan(np.delete(points, mp_slots, axis=0)).all()
+
+        # The views now share only the right shoulder as a torso anchor.
+        # Each still sees the right arm and one other anchor from the confirmed lock.
+        cropped.set()
+
+        def replay_at(offset):
+            fresh_stamp = stamp + offset
+            snapshots.update({worker.cam_index: (worker.frame, fresh_stamp) for worker in manager.workers})
+            wait_for(lambda: last_packet() is not None
+                     and last_packet().received_at == (fresh_stamp,) * 2, app)
+            controller.tick()
+            return last_packet()
+
+        assert not replay_at(.06).reconstructed
+        assert len(sent) == 1
+        controller.rtmpose_person_fallback.setChecked(True)
+        continued = replay_at(.12)
+        assert continued.subject_id == packet.subject_id
+        assert continued.person_status.startswith("Arm anchors")
+        assert len(sent) == 2
+        assert sent[-1][1] == metadata
+        np.testing.assert_allclose(sent[-1][0][2][[12, 14, 16]], tri_positions[[6, 8, 10]], atol=1e-6)
+
+        # Continued frames cannot refresh the torso confirmation time.
+        assert not replay_at(.21).reconstructed and len(sent) == 2
+        tracker.calibration_available = False
+        cropped.clear()
+        assert not replay_at(.26).reconstructed and len(sent) == 2
+    finally:
+        if controller.worker:
+            controller.worker.request_stop()
+            controller.worker.join(timeout=6)
+        window.is_running = False
+        window.tracker = None
+        window.close()
+    assert len(closed) == 1
+
+
+def test_rtmpose_rejects_impossible_shoulder_in_calibrated_matching_and_fusion():
+    # With near-zero reprojection error this is still a false anatomical match.
+    # The other torso anchors and the right arm agree across both cameras.
+    matrix = np.array([[700., 0., 320.], [0., 700., 240.], [0., 0., 1.]])
+    sources, offsets = (2, 7), (0., -.60)
+    stamps = (1., 1.02)
+    rig = camera_rig(sources, [matrix, matrix], offsets)
+    positions = np.zeros((33, 3))
+    slots = [11, 12, 14, 16, 23, 24]
+    positions[slots] = [[-.2, -.16, 5.5], [.18, -.16, 1.6], [.24, .02, 1.54],
+                        [.20, .12, 1.40], [-.12, .22, 1.6], [.12, .22, 1.6]]
+    valid = np.isin(np.arange(33), slots)
+    matching, observations = [], []
+    for i, (source, offset, stamp) in enumerate(zip(sources, offsets, stamps)):
+        pixels, _ = cv2.projectPoints(positions, np.zeros(3), np.array([offset, 0., 0.]), matrix, np.zeros(5))
+        pixels = pixels[:, 0]
+        matching.append([PersonView(i, pixels[list(TORSO)], np.ones((10, 10)), None)])
+        key = ("rtmpose", source, "body")
+        observations.append(LandmarkObservation(key, "", "body", "", "px", stamp, pixels, valid, key))
+
+    groups, ambiguous = rig_people(matching, sources, stamps, rig, check_torso=True)
+    assert len(groups) == 1 and not ambiguous
+    np.testing.assert_allclose(groups[0][0], positions[[12, 23, 24]].mean(axis=0), atol=1e-8)
+
+    body, = reconstruct_regions(observations, sources, stamps, rig)
+    assert not body.valid[11] and np.isnan(body.points[11]).all() and body.camera_counts[11] == 0
+    assert body.valid[slots[1:]].all()
+    np.testing.assert_allclose(body.points[slots[1:]], positions[slots[1:]], atol=1e-8)
+
+    # Without corroborating hips, neither contradictory shoulder can authorize a person match.
+    for views in matching:
+        views[0].points[2:] = np.nan
+    assert rig_people(matching, sources, stamps, rig, check_torso=True) == ([], False)

@@ -55,8 +55,15 @@ def myoarm_pose(packet, sequence):
         pose.update(landmark_order="wrist_thumb_index_middle_ring_little_21", landmarks_m=hand)
     if body:
         right_arm = [point if i in RIGHT_ARM_POINTS else None for i, point in enumerate(body)]
+        estimate, = landmark_points([packet.get("left_shoulder_estimate_m")], 1)
+        if (estimate is not None and right_arm[11] is None and "subject_id" in pose
+                and all(right_arm[i] is not None for i in RIGHT_ARM_POINTS - {11})):
+            right_arm[11] = estimate
+            pose["estimated_body_slots"] = [11]
         if any(point is not None for point in right_arm):
             pose.update(body_landmark_order="mediapipe_pose_33", body_landmarks_m=right_arm)
+            if packet.get("body_backend") in ("rtmpose", "rtmo"):
+                pose["body_backend"] = packet["body_backend"]
     return pose if "landmarks_m" in pose or "body_landmarks_m" in pose else None
 
 

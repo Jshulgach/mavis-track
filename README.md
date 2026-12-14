@@ -84,6 +84,8 @@ mavis-track control stop --trial-name Reach_01
 | Set up cameras and calibrate a rig | [Camera backends](https://github.com/Jshulgach/mavis-track/blob/main/docs/backends.md) · [USB webcams](https://github.com/Jshulgach/mavis-track/blob/main/docs/webcams.md) |
 | Inspect 3D landmarks and live motion plots | [Landmark analysis and coordinate units](https://github.com/Jshulgach/mavis-track/blob/main/docs/landmark-analysis.md) |
 | Stream landmarks or coordinate recordings | [UDP and LSL](https://github.com/Jshulgach/mavis-track/blob/main/docs/integration.md) · [Local recording control](https://github.com/Jshulgach/mavis-track/blob/main/docs/optitrack-recording.md#local-camera-recording-control) |
+| Try RTMPose for body or face | [RTMPose Python API](docs/rtmpose.md) |
+| Track body with an NVIDIA GPU | [RTMO-s in Studio](docs/rtmo.md) |
 | Try the experimental WiLoR hand model | [WiLoR setup](https://github.com/Jshulgach/mavis-track/blob/main/docs/wilor.md) |
 | Work with research recordings and examples | [Research data](https://github.com/Jshulgach/mavis-track/blob/main/docs/research-data.md) |
 | Diagnose setup or camera issues | [Troubleshooting](https://github.com/Jshulgach/mavis-track/blob/main/docs/troubleshooting.md) |

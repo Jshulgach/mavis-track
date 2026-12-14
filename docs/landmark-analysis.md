@@ -9,9 +9,21 @@ With **Hands** selected, choose **Both hands** in **Settings → Inference and
 smoothing** to track left and right together. Each hand needs usable views
 from at least two calibrated cameras for 3D reconstruction.
 
-When **Body** is selected, **Body smoothing** controls the response of the
-calibrated body landmarks. It defaults to 180 ms. Higher values reduce jitter
-and add lag. Use **Person** selection if the cameras see more than one person.
+With **Body** enabled, choose **Body filter** in **Settings → Inference and
+smoothing**. This affects calibrated 3D body landmarks before display and
+streaming. The per-camera 2D detections stay unchanged.
+
+- **Low-pass** defaults to 180 ms. Set the time constant to 60 ms for a
+  quicker response or to 0 (**Off**) to disable filtering.
+- **Kalman** tracks each visible landmark's position and velocity in rig
+  metres using the time between observations. It uses the built-in Kalman3D
+  defaults (diagonal process noise 0.001 and measurement noise 0.01).
+  The low-pass time constant has no effect in this mode.
+
+Both filters leave missing points missing. Each point starts fresh when it
+reappears. The filter also resets on a subject change, a non-increasing
+timestamp or a gap over 250 ms. Use **Person** selection when multiple
+people are visible.
 
 Choose a **Signal** (per-camera or calibrated rig), then a **Landmark**.
 Hand joints and body landmarks have names; face landmarks use indexed entries

@@ -42,8 +42,10 @@ coordinates together. Measuring them separately requires forearm tracking.
 ## Drive the shoulder and elbow in MyoArm
 
 Keep the shoulders, hips, elbow, and right wrist visible in at least two
-calibrated views. Enable **MediaPipe**, **Hands**, and **Body** in **Live**,
-and **Broadcast over UDP/LSL** in **Settings → Streaming**.
+calibrated views. In **Live**, enable **Body** and choose **MediaPipe** or
+[**RTMPose**](../../docs/rtmpose.md) or [**RTMO-s (CUDA)**](../../docs/rtmo.md) under **Body backend**. Enable **Hands** to
+include right-hand data. In **Settings → Streaming**, enable
+**Broadcast over UDP/LSL**.
 
 In `emg2pose`, start the arm viewer:
 
@@ -95,9 +97,11 @@ If a crossing makes the match ambiguous or the selected person leaves,
 the stream pauses and the viewer holds its last target. Choose the person
 again when the labels reappear.
 
-Person selection uses the MediaPipe Tasks pose model. Use
-`mavis-track models pose` to cache it before taking a computer offline.
-The **Off (legacy)** setting keeps automatic inference without person selection.
+With the MediaPipe body backend, use `mavis-track models pose` to cache its person
+model for offline use. **Off (legacy)** keeps automatic inference without person
+selection. RTMPose uses YOLOX and its own body landmarks for person selection.
+RTMO-s detects people and estimates joints in one CUDA pass. Both use the
+calibrated person lock for the rig stream.
 
 ## Quick Start: UDP Broadcasting (Recommended)
 

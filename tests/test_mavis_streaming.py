@@ -125,3 +125,30 @@ def test_lsl_landmarks_declare_coordinate_space_and_clock(monkeypatch):
         channels = desc.findall("channels/channel")
         assert len(channels) == 126
         assert {channel.findtext("unit") for channel in channels} == {unit}
+
+
+
+def test_myoarm_bridge_labels_estimated_shoulder_without_changing_rig_measurement():
+    datagrams = []
+    sender = broadcast.UDPBroadcaster.__new__(broadcast.UDPBroadcaster)
+    sender.socket = SimpleNamespace(sendto=lambda data, _: datagrams.append(data))
+    points = np.full((33, 3), np.nan)
+    points[[12, 14, 16, 23, 24]] = [[.2, 0., 1.4], [.2, -.2, 1.4], [.2, -.2, 1.2],
+                                    [-.15, 0., .9], [.15, 0., .9]]
+    estimate = (-.2, 0., 1.4)
+    sender.send_rig_pose(21, 12.5, points, {}, subject_id="subject-1", body_backend="rtmo",
+                         left_shoulder_estimate_m=estimate)
+    packet = json.loads(datagrams[0])
+    path = Path(__file__).resolve().parents[1] / "examples/03_streaming/mavis_to_myohand.py"
+    convert = runpy.run_path(str(path))["myoarm_pose"]
+    pose = convert(packet, 0)
+    assert packet["body_landmarks_m"][11] == [None, None, None]
+    assert pose["body_landmarks_m"][11] == list(estimate)
+    assert pose["estimated_body_slots"] == [11]
+    packet["body_landmarks_m"][11] = [-.21, 0., 1.41]
+    pose = convert(packet, 1)
+    assert pose["body_landmarks_m"][11] == [-.21, 0., 1.41]
+    assert "estimated_body_slots" not in pose
+    packet["body_landmarks_m"][11] = [None, None, None]
+    packet["body_landmarks_m"][24] = [None, None, None]
+    assert "estimated_body_slots" not in convert(packet, 2)
