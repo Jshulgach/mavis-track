@@ -2,7 +2,7 @@
 import itertools
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -139,5 +139,5 @@ class CalibrationSession:
 
 def observation_path(module):
     directory = Path(module.CALIBRATION_FILE).parent
-    stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    stamp = datetime.now(timezone.utc).astimezone().strftime('%Y%m%d_%H%M%S_%f')
     return directory / f'calibration_observations_{stamp}.npz'

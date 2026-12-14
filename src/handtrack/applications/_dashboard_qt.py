@@ -251,7 +251,9 @@ class DashboardControls(QFrame):
 
 def apply_dashboard_palette(app):
     """Use the same Fusion palette as the OptiTrack tracking dashboard."""
-    app.setStyle("Fusion")
+    # Replacing an active native style can invalidate existing Qt widgets.
+    if app.style().objectName().casefold() != "fusion":
+        app.setStyle("Fusion")
     palette = app.palette()
     for role, color in (
         (QPalette.Window, QColor(30, 30, 30)), (QPalette.WindowText, Qt.white),

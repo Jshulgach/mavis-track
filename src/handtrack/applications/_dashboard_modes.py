@@ -24,7 +24,11 @@ from handtrack.processing._smoothing import finger_bend_angles
 from ._landmark_sources import BODY_BACKEND_LABELS
 from ._person_selection import person_numbers
 from ._region_inference import RegionInferenceWorker
-from ._rtmpose_files import choose_rtmo_path, choose_rtmpose_paths, configured_rtmpose_paths
+from ._rtmpose_files import (
+    choose_rtmo_path,
+    choose_rtmpose_paths,
+    configured_rtmpose_paths,
+)
 
 REGION_LABELS = (("hands", "Hands"), ("pose", "Body"), ("face", "Face"))
 SINGLE_HAND_AS_RIGHT = "Single hand as Right"

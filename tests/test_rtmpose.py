@@ -101,4 +101,3 @@ def test_rejects_mismatching_model_layout(tmp_path, monkeypatch):
         frame = np.zeros((200, 150, 3), dtype=np.uint8)
         with pytest.raises(ValueError, match="lapa_106"):
             tracker.process(frame, (10, 20, 90, 100))
-

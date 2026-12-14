@@ -7,9 +7,7 @@ import numpy as np
 from mavis_track import _mediapipe as mp
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from queue import Queue
-import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 
 class MultiCameraTracker:
     """Tracks hands across multiple calibrated cameras with parallel processing."""
@@ -147,47 +145,39 @@ class MultiCameraTracker:
         
         return cam_idx, frame
     
+    def _parallel_batch(self, stage, function, tasks):
+        """One job per device per stage. Late frames never cross batch boundaries."""
+        pending = self.__dict__.setdefault("_pending_jobs", {}).setdefault(stage, {})
+        output = [None] * self.num_cameras
+        submitted = {}
+        for idx, args in enumerate(tasks):
+            previous = pending.get(idx)
+            if previous is not None and not previous.done():
+                continue
+            future = self.executor.submit(function, idx, *args)
+            pending[idx] = future
+            submitted[future] = idx
+        done, late = wait(submitted, timeout=0.15)
+        for future in late:
+            future.cancel()
+        for future in done:
+            idx = submitted[future]
+            try:
+                _, output[idx] = future.result()
+            except Exception as exc:
+                print(f"{stage} failed for camera {self.camera_ids[idx]}: {exc}")
+        return output
+
     def capture_frames(self):
-        """
-        Capture frames from all cameras in parallel.
-        Returns: list of frames indexed by camera index
-        """
-        t0 = time.time()
-        
+        """Return camera-indexed frames with None for unavailable cameras."""
+        start = time.perf_counter()
         if self.enable_parallel and self.executor:
-            # Submit all capture tasks
-            future_to_idx = {}
-            for cam_idx in range(self.num_cameras):
-                future = self.executor.submit(self._capture_single_camera, cam_idx)
-                future_to_idx[future] = cam_idx
-            
-            # Collect results AS THEY COMPLETE (not in submission order!)
-            frames = [None] * self.num_cameras
-            for future in as_completed(future_to_idx.keys(), timeout=0.15):
-                try:
-                    cam_idx, frame = future.result()
-                    frames[cam_idx] = frame
-                except Exception as e:
-                    cam_idx = future_to_idx[future]
-                    print(f"Capture failed for camera {self.camera_ids[cam_idx]}: {e}")
-                    frames[cam_idx] = None
-            
-            capture_time = time.time() - t0
-            self.capture_times.append(capture_time)
-            return frames
+            frames = self._parallel_batch("capture", self._capture_single_camera, [()] * self.num_cameras)
         else:
-            # Fallback to sequential capture
-            frames = []
-            for cam_idx in range(self.num_cameras):
-                _, frame = self._capture_single_camera(cam_idx)
-                frames.append(frame)
-            
-            capture_time = time.time() - t0
-            self.capture_times.append(capture_time)
-            return frames
-    
-    # ==================== PARALLEL DETECTION ====================
-    
+            frames = [self._capture_single_camera(i)[1] for i in range(self.num_cameras)]
+        self.capture_times.append(time.perf_counter() - start)
+        return frames
+
     def _detect_single_camera(self, cam_idx, frame):
         """Detect hands in a single camera frame (for threading)."""
         if frame is None:
@@ -202,44 +192,15 @@ class MultiCameraTracker:
             return cam_idx, None
     
     def detect_hands_all_cameras(self, frames):
-        """
-        Detect hands in all camera frames in parallel.
-        Returns: list of detection results, one per camera
-        """
-        t0 = time.time()
-        
+        """Keep detector instances exclusive even when a previous call is slow."""
+        start = time.perf_counter()
         if self.enable_parallel and self.executor:
-            # Submit all detection tasks
-            future_to_idx = {}
-            for cam_idx, frame in enumerate(frames):
-                future = self.executor.submit(self._detect_single_camera, cam_idx, frame)
-                future_to_idx[future] = cam_idx
-            
-            # Collect results AS THEY COMPLETE (not in submission order!)
-            all_results = [None] * self.num_cameras
-            for future in as_completed(future_to_idx.keys(), timeout=0.15):
-                try:
-                    cam_idx, results = future.result()
-                    all_results[cam_idx] = results
-                except Exception as e:
-                    cam_idx = future_to_idx[future]
-                    print(f"Detection failed for camera {self.camera_ids[cam_idx]}: {e}")
-                    all_results[cam_idx] = None
-            
-            detection_time = time.time() - t0
-            self.detection_times.append(detection_time)
-            return all_results
+            results = self._parallel_batch("detection", self._detect_single_camera, [(f,) for f in frames])
         else:
-            # Fallback to sequential detection
-            all_results = []
-            for cam_idx, frame in enumerate(frames):
-                _, results = self._detect_single_camera(cam_idx, frame)
-                all_results.append(results)
-            
-            detection_time = time.time() - t0
-            self.detection_times.append(detection_time)
-            return all_results
-    
+            results = [self._detect_single_camera(i, frame)[1] for i, frame in enumerate(frames)]
+        self.detection_times.append(time.perf_counter() - start)
+        return results
+
     def initialize_cameras(self):
         """Open all cameras and create MediaPipe detectors."""
         print(f"Initializing {self.num_cameras} cameras...")
@@ -336,34 +297,6 @@ class MultiCameraTracker:
         self.captures[cam_idx] = cap
         print("SUCCESS")
         return True
-    
-    def capture_frames(self):
-        """Capture frames from all cameras."""
-        frames = []
-        for i, cap in enumerate(self.captures):
-            frame = None
-            if cap is not None and cap.isOpened():
-                try:
-                    ret, frame = cap.read()
-                    if not ret or frame is None or frame.size == 0:
-                        print(f"Warning: Failed to read from camera {self.camera_ids[i]}")
-                        frame = None
-                except Exception as e:
-                    print(f"Error reading from camera {self.camera_ids[i]}: {e}")
-                    frame = None
-            
-            # Auto-reconnection attempt logic
-            if frame is None:
-                if self.reconnect_camera(i):
-                    try:
-                        ret, frame = self.captures[i].read()
-                        if not ret: frame = None
-                    except:
-                        frame = None
-            
-            frames.append(frame)
-        return frames
-    
     
     def extract_landmarks_2d(self, results):
         """
@@ -542,13 +475,12 @@ class MultiCameraTracker:
     
     def cleanup(self):
         """Release all resources."""
+        if self.executor:
+            self.executor.shutdown(wait=True, cancel_futures=True)
         for cap in self.captures:
-            cap.release()
-        
+            if cap is not None:
+                cap.release()
         for hands in self.hands_detectors:
             hands.close()
-        
-        if self.executor:
-            self.executor.shutdown(wait=True)
-        
+
         print("Multi-camera tracker cleanup complete")

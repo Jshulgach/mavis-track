@@ -239,10 +239,9 @@ class MediaPipeTrackerGUI(QMainWindow):
             self.toggle_button.setEnabled(True)
             self.mode_combo.setEnabled(self._model == "mediapipe")
             self.model_combo.setEnabled(True)
-            self.preview.clear()
-            message = error or ("Source ended or camera disconnected. Start to retry."
-                                if state == "ended" else "Stopped")
-            self.preview.setText(message)
+            message = error or ("Video ended. Start to replay." if state == "ended" else "Stopped")
+            if state != "ended" or error or self.preview.pixmap() is None:
+                self.preview.setText(message)
             self.status.setText("WiLoR unavailable" if error and self._model == "wilor" else message)
             if self._closing:
                 self.close()

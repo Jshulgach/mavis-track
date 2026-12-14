@@ -41,7 +41,7 @@ class RTMPoseResult:
         """Return the 17 shared points in a 33-slot array with NaN for missing points."""
         if self.layout != "halpe_26":
             raise ValueError("Body mapping requires halpe_26")
-        output = np.full((33, 2), np.nan, dtype=np.float32)
+        output: np.ndarray = np.full((33, 2), np.nan, dtype=np.float32)
         output[list(_BODY_TARGET)] = np.where(self.valid[:17, None], self.points_px[:17], np.nan)
         return output
 
@@ -141,7 +141,7 @@ class RTMPoseTracker:
             input_width, input_height = self._detector_size
             scale = min(input_width / width, input_height / height)
             size = (max(1, int(width * scale)), max(1, int(height * scale)))
-            padded = np.full((input_height, input_width, 3), 114, dtype=np.float32)
+            padded: np.ndarray = np.full((input_height, input_width, 3), 114, dtype=np.float32)
             padded[:size[1], :size[0]] = cv2.resize(frame, size)
             data = np.ascontiguousarray(padded.transpose(2, 0, 1)[None])
             dets, labels = self._detector.run(["dets", "labels"], {self._detector_input: data})
@@ -205,11 +205,10 @@ class RTMPoseTracker:
             self._detector = None
             self._pose = None
 
-    def __enter__(self) -> RTMPoseTracker:
+    def __enter__(self):
         if self._closed:
             raise RuntimeError("Tracker is closed")
         return self
 
     def __exit__(self, *_: object) -> None:
         self.close()
-

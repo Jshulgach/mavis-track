@@ -1824,7 +1824,9 @@ def main():
         parser.error("WiLoR supports hands only")
     configure_high_dpi()
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setStyle("Fusion")
+    # Replacing an active native style can invalidate existing Qt widgets.
+    if app.style().objectName().casefold() != "fusion":
+        app.setStyle("Fusion")
     palette = app.palette()
     palette.setColor(QPalette.Window, QColor(30, 30, 30))
     palette.setColor(QPalette.WindowText, Qt.white)

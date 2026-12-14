@@ -147,6 +147,7 @@ class PreviewWorker(threading.Thread):
                 self._mode = tracker.mode
                 self._state = "running"
                 self._published_at = time.perf_counter()
+            failures = 0
             frames, started = 0, time.perf_counter()
             while not self._stop_requested.is_set():
                 cycle_started = time.perf_counter()
@@ -167,11 +168,18 @@ class PreviewWorker(threading.Thread):
                 if self._stop_requested.is_set():
                     break
                 ok, frame = capture.read()
-                if not ok or frame is None:
-                    with self._lock:
-                        self._latest = None
-                        self._state = "ended"
-                    break
+                if not ok or frame is None or not frame.size:
+                    if isinstance(self.source, str):
+                        # Leave the final packet queued until the GUI polls it.
+                        with self._lock:
+                            self._state = "ended"
+                        break
+                    failures += 1
+                    if failures >= 5:
+                        raise RuntimeError("Webcam stalled after five failed reads. Restart the camera.")
+                    self._stop_requested.wait(0.05 * failures)
+                    continue
+                failures = 0
                 if self._stop_requested.is_set():
                     break
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)

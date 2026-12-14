@@ -268,3 +268,27 @@ def test_missing_wilor_assets_report_error_and_release_capture(monkeypatch, tmp_
     assert "MANO_RIGHT.pkl" in error and "assets missing" in error
     assert state["released"]
     assert not any(name == "model_open" for name, _ in state["operations"])
+
+
+def test_file_eof_keeps_one_unread_packet(monkeypatch):
+    factories(monkeypatch)
+    frames = iter([(True, np.ones((16, 16, 3), np.uint8)), (False, None)])
+    monkeypatch.setattr(workers.cv2.VideoCapture, "read", lambda self: next(frames))
+    worker = workers.PreviewWorker(source="one-frame.mp4")
+    worker.run()
+    packet, _, status, error, _ = worker.poll()
+    assert status == "ended" and not error and packet is not None
+    assert worker.poll()[0] is None
+
+
+def test_camera_recovers_transient_then_reports_stall(monkeypatch):
+    from mavis_track import _webcam_settings
+
+    factories(monkeypatch)
+    monkeypatch.setattr(_webcam_settings, "load_profile", lambda: {"indices": []})
+    frames = iter([(False, None), (True, np.ones((16, 16, 3), np.uint8))])
+    monkeypatch.setattr(workers.cv2.VideoCapture, "read", lambda self: next(frames, (False, None)))
+    worker = workers.PreviewWorker(source=0)
+    worker.run()
+    _, _, status, error, published_at = worker.poll()
+    assert status == "error" and "stalled" in error and published_at is not None

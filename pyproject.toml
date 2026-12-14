@@ -99,6 +99,7 @@ where = ["src"]
 include = ["mavis_track*", "handtrack*", "unity_hand_tracking*"]
 
 [tool.uv]
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
 conflicts = [[{extra = "rtmpose"}, {extra = "rtmo"}]]
 
 [tool.pytest.ini_options]

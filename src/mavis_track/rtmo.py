@@ -11,7 +11,6 @@ import numpy as np
 
 from .rtmpose import _BODY_TARGET, _frame_size
 
-
 _CUDA = "CUDAExecutionProvider"
 _IMAGE_SIZE = 640
 _OUTPUTS = ["dets", "keypoints"]

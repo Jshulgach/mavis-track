@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -76,7 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_row("status", "missing")
         return 1
 
-    modified_at = datetime.fromtimestamp(calibration_path.stat().st_mtime)
+    modified_at = datetime.fromtimestamp(calibration_path.stat().st_mtime, tz=timezone.utc).astimezone()
     _print_row("status", "found")
     _print_row("modified", modified_at.isoformat(timespec="seconds"))
 

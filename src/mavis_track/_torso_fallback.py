@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-
 _LEFT_SHOULDER, _RIGHT_SHOULDER, _RIGHT_ELBOW, _RIGHT_WRIST, _LEFT_HIP, _RIGHT_HIP = (11, 12, 14, 16, 23, 24)
 _MAX_AGE_SECONDS = .12
 _PELVIS_ROTATION_WEIGHT = 0.

@@ -5,7 +5,7 @@ import itertools
 import json
 import os
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -260,7 +260,7 @@ def save_calibration(num_cameras, img_size, num_captured, camera_matrices, dist_
             "and check board dimensions and camera mounting.")
     from mavis_track.calibration import load_camera_calibration
     load_camera_calibration(candidate, count=num_cameras, image_sizes=data["image_sizes"], camera_ids=data["camera_ids"], diagnostics=_diagnostics, webcam_settings=_webcam_settings)
-    backup = destination.parent / ("calib_backup_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".npz")
+    backup = destination.parent / ("calib_backup_" + datetime.now(timezone.utc).astimezone().strftime("%Y%m%d_%H%M%S_%f") + ".npz")
     if destination.exists():
         backup.write_bytes(destination.read_bytes())
     else:
