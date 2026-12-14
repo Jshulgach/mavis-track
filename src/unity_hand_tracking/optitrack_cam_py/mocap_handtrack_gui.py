@@ -2765,6 +2765,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.local_udp.shutdown()
         self.local_udp.outgoing.shutdown()
         self.landmark_panel.timer.stop()
+        if getattr(self, "_playback", None) is not None:
+            self._playback.shutdown()
         event.accept()
 
 

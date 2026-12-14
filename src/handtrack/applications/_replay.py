@@ -57,6 +57,15 @@ def _frames(path):
                    session.quality_visibility_threshold, session.sampling_rate)
 
 
+def _canvas(args, frame):
+    points, valid, _, body, visibility, threshold, _ = frame
+    canvas = np.full((args.height, args.width, 3), 24, np.uint8)
+    _draw_landmarks(canvas, points, valid)
+    if body is not None:
+        _draw_body(canvas, body, visibility, threshold)
+    return canvas
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session")
@@ -68,6 +77,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if min(args.width, args.height) <= 0 or (args.fps is not None and (not np.isfinite(args.fps) or args.fps <= 0)):
         parser.error("dimensions and playback rate must be positive")
+    if not args.no_display:
+        # Keep the base package's OpenCV fallback for installations without the GUI extra.
+        try:
+            from ._landmark_replay_qt import launch
+        except ModuleNotFoundError as exc:
+            if exc.name != "PyQt5":
+                raise
+        else:
+            try:
+                return launch(args)
+            except (OSError, ValueError) as exc:
+                print(f"[mavis] Cannot replay session: {exc}")
+                return 1
     try:
         while True:
             frames = _frames(args.session)
@@ -79,11 +101,8 @@ def main(argv=None):
             index = 0
             while current is not None:
                 following = next(frames, None)
-                points, valid, stamp, body, visibility, threshold, rate = current
-                canvas = np.full((args.height, args.width, 3), 24, np.uint8)
-                _draw_landmarks(canvas, points, valid)
-                if body is not None:
-                    _draw_body(canvas, body, visibility, threshold)
+                stamp, rate = current[2], current[-1]
+                canvas = _canvas(args, current)
                 if not args.no_display:
                     cv2.imshow("MaViS · Replay", canvas)
                     target = (index + 1) / args.fps if args.fps else (

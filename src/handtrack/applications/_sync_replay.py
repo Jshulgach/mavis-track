@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from mavis_track._sync_analysis import load_session, load_vicon, video_path, file_hash
+from mavis_track._sync_analysis import file_hash, load_session, load_vicon, video_path
 
 
 class ReplayData:
@@ -118,32 +118,39 @@ class ReplayData:
 
 
 def show_replay(data):
-    from PyQt5.QtCore import Qt, QTimer
+    from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QImage, QPixmap
-    from PyQt5.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QGridLayout, QLabel, QSlider, QPushButton
-    from ._branding import brand_window
+    from PyQt5.QtWidgets import QApplication, QGridLayout, QLabel, QPushButton, QSlider
+
+    from ._dashboard_qt import apply_dashboard_palette
+    from ._display import ImagePreview
+    from ._studio_qt import StudioWindow
 
     app = QApplication.instance() or QApplication([])
 
-    class Window(QMainWindow):
+    apply_dashboard_palette(app)
+
+    class Window(StudioWindow):
         def __init__(self):
             super().__init__()
             self.setObjectName("mavisSyncReview")
-            brand_window(self, f"Synchronized review — {data.manifest.get('trial_name', 'trial')}")
-            self.resize(1100, 800)
-            widget = QWidget()
-            layout = QVBoxLayout(widget)
+            title = QLabel()
+            title.setTextFormat(Qt.PlainText)
+            title.setText(f"Vicon sync review · {data.manifest.get('trial_name', 'trial')}")
+            self.header.addWidget(title)
+            self.header.addStretch()
+            layout = self.content
             self.status = QLabel('Alignment estimates; missing images remain blank. Vicon marker view: XY, meters.')
             layout.addWidget(self.status)
             grid = QGridLayout()
             self.tiles = {}
             for i, camera in enumerate(data.frames):
-                label = QLabel()
-                label.setAlignment(Qt.AlignCenter)
+                label = ImagePreview()
                 label.setMinimumSize(200, 150)
                 grid.addWidget(label, i//2, i%2)
                 self.tiles[camera] = label
-            self.markers = QLabel()
+            self.markers = ImagePreview()
+            self.markers.setFixedHeight(240)
             self.markers.setAlignment(Qt.AlignCenter)
             grid.addWidget(self.markers, (len(data.frames)+1)//2, 0, 1, 2)
             layout.addLayout(grid, 1)
@@ -154,8 +161,6 @@ def show_replay(data):
             self.play = QPushButton('Play')
             self.play.clicked.connect(self.toggle)
             layout.addWidget(self.play)
-            self.setCentralWidget(widget)
-            self.timer = QTimer(self)
             self.timer.timeout.connect(self.tick)
             finite = data.vicon['points'][:, :, :2].reshape(-1, 2)
             finite = finite[np.isfinite(finite).all(axis=1)]
@@ -163,12 +168,13 @@ def show_replay(data):
             extent = finite.max(axis=0)-self.origin if len(finite) else np.ones(2)
             self.scale = 220/max(float(extent.max()), .001)
             self.render()
+            self.attach()
 
         def set_image(self, label, image):
             rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
             h, w = rgb.shape[:2]
             converted = QImage(rgb.data, w, h, rgb.strides[0], QImage.Format_RGB888).copy()
-            label.setPixmap(QPixmap.fromImage(converted).scaled(label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            label.setPixmap(QPixmap.fromImage(converted))
 
         def render(self):
             frame = self.slider.value()
@@ -214,9 +220,9 @@ def show_replay(data):
             if frame == self.slider.maximum():
                 self.toggle()
 
-        def closeEvent(self, event):
+        def pause(self):
             self.timer.stop()
-            event.accept()
+            self.play.setText('Play')
 
     window = Window()
     window.show()

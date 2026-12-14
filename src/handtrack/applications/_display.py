@@ -1,7 +1,7 @@
 """Qt display helpers shared by live tracking and calibration windows."""
-from PyQt5.QtCore import Qt, QSize, QRect
+from PyQt5.QtCore import QRect, QSize, Qt
 from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import QApplication, QLabel, QWidget, QGridLayout, QSizePolicy
+from PyQt5.QtWidgets import QApplication, QGridLayout, QLabel, QSizePolicy, QWidget
 
 
 def configure_high_dpi():
@@ -52,6 +52,16 @@ class ImagePreview(QLabel):
         self._source_pixmap = pixmap
         self.refresh_image()
 
+    def mouseDoubleClickEvent(self, event):
+        grid = self.parentWidget()
+        while grid is not None and not isinstance(grid, CameraGrid):
+            grid = grid.parentWidget()
+        if grid is not None and event.button() == Qt.LeftButton and grid.grid.indexOf(self) >= 0:
+            grid.toggle_camera(self)
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
     def set_fill_mode(self, fill):
         self._fill = bool(fill)
         self.refresh_image()
@@ -98,6 +108,7 @@ class CameraGrid(QWidget):
             self._content.hide()
             self._content.deleteLater()
         self._count = count
+        self._expanded = None
         self.columns = 2 if count <= 4 else 3
         self._content = QWidget(self)
         self.grid = QGridLayout(self._content)
@@ -106,6 +117,23 @@ class CameraGrid(QWidget):
         self._content.show()
         self.refresh_geometry()
         return self.grid
+
+    def toggle_camera(self, tile):
+        """Temporarily expand a preview without changing acquisition or camera selection."""
+        if self._expanded is None:
+            self._expanded = [self.grid.itemAt(i).widget() for i in range(self.grid.count())]
+            self._hidden = [widget.isHidden() for widget in self._expanded]
+            for widget in self._expanded:
+                self.grid.removeWidget(widget)
+                widget.setVisible(widget is tile)
+            self.grid.addWidget(tile, 0, 0)
+        else:
+            self.grid.removeWidget(tile)
+            for i, (widget, hidden) in enumerate(zip(self._expanded, self._hidden)):
+                self.grid.addWidget(widget, i//self.columns, i%self.columns)
+                widget.setHidden(hidden)
+            self._expanded = None
+        self.refresh_geometry()
 
     def set_image_aspect(self, aspect):
         if aspect > 0 and abs(self._aspect-aspect) > .001:
@@ -132,7 +160,9 @@ class CameraGrid(QWidget):
                         max(1, (area.height()-gap*(rows-1))/rows)*self._aspect)
             return width*width/self._aspect*self._count
         columns = max(range(1,self._count+1),key=image_area)
-        if columns != self.columns:
+        if self._expanded is not None:
+            columns = 1
+        elif columns != self.columns:
             widgets = []
             while self.grid.count():
                 item = self.grid.takeAt(0)
@@ -140,7 +170,7 @@ class CameraGrid(QWidget):
             self.columns = columns
             for index,widget in enumerate(widgets):
                 self.grid.addWidget(widget,index//columns,index%columns)
-        rows = (self._count+columns-1)//columns
+        rows = 1 if self._expanded is not None else (self._count+columns-1)//columns
         for index in range(self.grid.columnCount()):
             self.grid.setColumnStretch(index,1 if index < columns else 0)
         for index in range(self.grid.rowCount()):

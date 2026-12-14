@@ -66,12 +66,18 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.fps_started = time.perf_counter()
 
         brand_window(self, "Tracking Studio")
+        self.menuBar().addAction("Playback…", self._open_reprojection)
         self.resize(980, 720)
         self._build_ui()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._update_frame)
         self._start()
+
+    def _open_reprojection(self):
+        from ._reprojection_qt import open_review
+
+        open_review(self)
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -260,6 +266,8 @@ class MediaPipeTrackerGUI(QMainWindow):
             event.ignore()
         else:
             self.timer.stop()
+            if getattr(self, "_playback", None) is not None:
+                self._playback.shutdown()
             event.accept()
 
 

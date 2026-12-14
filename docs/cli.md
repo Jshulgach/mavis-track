@@ -12,6 +12,7 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 | `gui --backend webcam` | Advanced multi-camera inference dashboard |
 | `gui --backend optitrack` | Advanced OptiTrack inference dashboard |
 | `gui --studio --backend webcam` | Explicit single-camera/video Studio |
+| `gui --playback RECORDING` | [Playback](playback.md) from a camera folder, manifest or playback bundle |
 | `calibrate --backend webcam` | Capture and validate ChArUco calibration |
 | `replay-calibration --backend optitrack --latest` | Recompute the active calibration from the latest complete saved observations |
 | `board --backend webcam` | Generate calibration board |
@@ -21,7 +22,7 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 | `control` | Check, start, and stop a local MAVIS video recording |
 | `replay` | Draw recorded hands/body using saved timestamps |
 | `sync-report SESSION` | Audit recorded video and [align it to C3D](vicon-sync.md#produce-an-alignment-report) |
-| `sync-replay SESSION --vicon TRIAL.c3d` | [Review aligned video and C3D](vicon-sync.md#review-separately-from-capture) |
+| `sync-replay SESSION --vicon TRIAL.c3d` | [Review aligned video and C3D](vicon-sync.md#review-in-mavis-studio) |
 | `export` | Hand/body CSV landmarks, angles, presence and quality metadata |
 | `doctor --backend webcam` | Required and optional runtime dependency checks |
 | `inspect-calibration --backend webcam` | Inspect saved calibration |

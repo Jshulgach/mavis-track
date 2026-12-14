@@ -215,16 +215,17 @@ The default 5 ms is an analysis threshold, not a hardware accuracy claim. It is
 meaningful only if your event measurements resolve it. Fit residuals are not
 independent validation. Mapping remains an estimate between observed events.
 
-## Review separately from capture
+## Review in MaViS Studio
 
 ```powershell
 mavis-track sync-replay "D:\Videos\Reach01_..." --vicon "D:\Nexus\Reach01.c3d"
 ```
 
-The separate window provides a shared Vicon frame slider, play/pause, raw camera
+The Playback view provides a shared Vicon frame slider, play/pause, raw camera
 tiles and a labeled XY marker view in meters. Missing/unmapped images stay blank;
 the viewer never silently holds a previous image. Confidence appears on decoded
-images. C3D, recording metadata and mapping hashes must match the report.
+images. Use **Live** to switch modes and **Playback** to return to the same
+Vicon frame. C3D, recording metadata and mapping hashes must match the report.
 `--no-display` checks identities and decodes mapped frames without opening a window.
 
 Optional `--projection projection.json` overlays Vicon markers on the images when

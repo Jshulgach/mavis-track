@@ -56,3 +56,15 @@ Choose [**Body filter**](landmark-analysis.md) to apply **Low-pass**
 preserves missing landmarks. The optional left-shoulder estimate uses the
 filtered observations and stops as soon as the left shoulder is measured
 again.
+
+## Inspect camera reprojection
+
+Open a shoulder review bundle in [Playback](playback.md) and select **Diagnostics**.
+Use N and P to step through matched frames with differences over 100 mm.
+The pink baseline and green recovery-enabled poses represent the same instant.
+Each marker compares the two estimates at that time.
+
+On the first frame after recovery, the violet comparison retries the
+previous camera set using current selected pixels. It repeats the
+triangulation threshold check without redoing identity or torso validation.
+The comparison leaves both the recording and the live tracker unchanged.
