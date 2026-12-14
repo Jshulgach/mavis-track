@@ -243,6 +243,25 @@ class DashboardControls(QFrame):
         row.addWidget(details)
         self.status_layout.addLayout(row)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # The body selector adds a row to Live. Recover space from margins on
+        # short displays without reducing the operator's chosen text size.
+        compact = event.size().height() < 650
+        if compact == getattr(self, "_compact", None):
+            return
+        self._compact = compact
+        self.live_layout.setSpacing(2 if compact else 5)
+        groups = [self.session]
+        for index in range(self.live_layout.count()):
+            widget = self.live_layout.itemAt(index).widget()
+            if isinstance(widget, QGroupBox):
+                groups.append(widget)
+        for group in groups:
+            layout = group.layout()
+            layout.setContentsMargins(7, 12 if compact else 15, 7, 3 if compact else 6)
+            layout.setSpacing(2 if compact else 4)
+
     def display_width(self, window_width):
         self.live_layout.activate()
         preferred = max(self.live_layout.minimumSize().width(), self.session.minimumSizeHint().width()) + 40

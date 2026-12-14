@@ -53,6 +53,8 @@ nav:
       - Track and record:
           - Cameras and calibration: backends.md
           - Windows webcams: webcams.md
+          - RTMPose body tracking: rtmpose.md
+          - RTMO body tracking: rtmo.md
           - 3D viewer and plots: landmark-analysis.md
           - Recording: optitrack-recording.md
           - Vicon sync: vicon-sync.md

@@ -19,7 +19,7 @@ MediaPipe is the default. With RTMO-s selected, Hands and Face still use MediaPi
    compatible CUDA and cuDNN DLLs.
 4. Check that at least two synchronized calibrated cameras can see the
    subject. Select the subject in **Person** if needed, enable **Broadcast
-   over UDP/LSL**, and follow the [MyoArm UDP example](../examples/03_streaming/README.md#drive-the-shoulder-and-elbow-in-myoarm).
+   over UDP/LSL**, and follow the [MyoArm UDP example](https://github.com/Jshulgach/mavis-track/blob/main/examples/03_streaming/README.md#drive-the-shoulder-and-elbow-in-myoarm).
    The stream identifies the body backend as `rtmo`.
 
 The **Min Detection Conf** control sets the RTMO-s person-detection threshold.

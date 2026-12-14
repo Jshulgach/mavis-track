@@ -9,7 +9,7 @@ Use local OpenMMLab ONNX exports for [Halpe26 body and LaPa106 face](https://git
 1. Start `mavis-track gui` for a calibrated multi-camera rig. In **Live**, select **Body**, then choose **RTMPose** under **Body backend**. MediaPipe is the default.
 2. Choose a Halpe26 RTMPose ONNX export and a YOLOX person detector ONNX export. **Model files…** changes these paths. You can also set `MAVIS_RTMPOSE_MODEL` and `MAVIS_RTMPOSE_DETECTOR` before launching MAVIS.
 3. In **Settings → Streaming**, enable **Broadcast over UDP/LSL**. Keep the shoulders, hips, right elbow, and right wrist visible across at least two synchronized, calibrated cameras. When multiple people are visible, choose one from **Person**.
-4. Follow the [MyoArm UDP example](../examples/03_streaming/README.md#drive-the-shoulder-and-elbow-in-myoarm) to start its bridge and viewer.
+4. Follow the [MyoArm UDP example](https://github.com/Jshulgach/mavis-track/blob/main/examples/03_streaming/README.md#drive-the-shoulder-and-elbow-in-myoarm) to start its bridge and viewer.
 
 The body detector uses the calibrated person lock. Hands and Face remain separate region controls and use MediaPipe in this mode. The bridge receives a 33-slot body array in calibrated rig metres with unavailable landmarks encoded as JSON null. RTMPose packets include `body_backend: "rtmpose"`. Switching detectors resets subject association.
 
