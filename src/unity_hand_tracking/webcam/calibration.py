@@ -20,6 +20,8 @@ from datetime import datetime
 import cv2
 import numpy as np
 
+from handtrack.processing._charuco import charuco_detection
+
 try:
     from .config import (
         ARUCO_DICT,
@@ -149,10 +151,7 @@ def detect_charuco(args):
         gray
     )
 
-    # We need at least 6 corners for a robust calibration frame
-    if charuco_corners is not None and len(charuco_corners) >= 6:
-        return True, (charuco_corners, charuco_ids)
-    return False, (None, None)
+    return charuco_detection(charuco_corners, charuco_ids)
 
 
 def annotate_frame(frame, cam_index, found, corners_data):

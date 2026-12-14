@@ -62,6 +62,30 @@ Override this location with `MAVIS_WEBCAM_PROFILE`. Known DirectShow device path
 allow saved settings to follow cameras when numeric USB source indices change.
 Where identities cannot be verified, check camera order from the previews.
 
+## Calibration troubleshooting
+
+From a source checkout, launch calibration with the virtual environment's
+entry point to avoid accidentally running a global Python installation:
+
+```powershell
+.\.venv\Scripts\mavis-track.exe calibrate --backend webcam
+```
+
+A shell's `(.venv)` prompt alone does not identify which executable ran.
+Use `Get-Command mavis-track` in PowerShell or `where mavis-track` in Command
+Prompt to check command resolution. A traceback pointing into a global
+`.pyenv` Scripts directory indicates that installation supplied the launcher.
+
+After camera startup, `Calibration capture sources (N): [...]` reports the
+actual source IDs used for board capture. Check this list against your chosen
+sources and verify every preview is live. Camera startup errors are printed
+alongside it when available. An earlier discovery/probe count does not replace
+the final capture list.
+
+Calibration accepts both OpenCV 4 and OpenCV 5 ChArUco detection layouts.
+The explicit point/ID shapes are normalized before drawing, and observations
+are copied so subsequent detector calls cannot overwrite captured corners.
+
 ## Record a trial
 
 Open the dashboard with `mavis-track gui --backend webcam`. Use **Choose

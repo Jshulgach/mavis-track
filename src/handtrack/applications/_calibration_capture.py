@@ -216,6 +216,12 @@ def run_capture(module):
         if hasattr(manager, "lock_geometry"):
             manager.lock_geometry()
         count = manager.num_cameras
+        sources = list(getattr(manager, "camera_indices", range(count)))
+        print(f"Calibration capture sources ({count}): {sources}")
+        if hasattr(manager, "startup_notice"):
+            notice = manager.startup_notice()
+            if notice:
+                print(f"Camera startup: {notice}")
         image_size = manager.get_resolution(0)  # Reference size for callers with a single shared mode.
         preview = create_calibration_preview(
             manager, 'ChArUco Calibration', initial_exposure if initial_exposure is not None else 10)

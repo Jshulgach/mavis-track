@@ -11,17 +11,20 @@ from handtrack.applications._calibration_preview import CalibrationControls
 from unity_hand_tracking.webcam import calibration as webcam
 
 
-def test_webcam_three_camera_capture_needs_only_pair_overlap(monkeypatch, tmp_path):
+def test_webcam_three_camera_capture_needs_only_pair_overlap(monkeypatch, tmp_path, capsys):
     ticks = iter(range(100000))
     monkeypatch.setattr(capture.time, "monotonic", lambda: float(next(ticks)))
     state = {"alignment": False, "pair": (0, 1)}
     calls = []
 
     class Manager:
-        num_cameras = 3
-        camera_indices = (1, 2, 4)
+        # Startup retries can recover cameras absent from the initial probe.
+        num_cameras = 1
+        camera_indices = (1,)
         def start_all(self, **settings):
             assert settings["exposure"] is None
+            self.num_cameras = 3
+            self.camera_indices = (1, 2, 4)
         def get_resolution(self, i):
             return 100, 80
         def get_all_frames(self):
@@ -87,6 +90,8 @@ def test_webcam_three_camera_capture_needs_only_pair_overlap(monkeypatch, tmp_pa
         assert archive["camera_ids"].tolist() == [1, 2, 4]
         assert archive["pair_count_0_1"] == 20 and archive["pair_count_1_2"] == 20
         assert archive["pair_count_0_2"] == 0
+
+    assert "Calibration capture sources (3): [1, 2, 4]" in capsys.readouterr().out
 
 
 def test_runtime_requests_webcam_setup_before_real_entrypoint(monkeypatch):
