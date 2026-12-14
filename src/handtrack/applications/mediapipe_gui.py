@@ -285,10 +285,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("Use --mode pose and set MAVIS_RTMPOSE_MODEL and MAVIS_RTMPOSE_DETECTOR")
 
     app = QApplication.instance() or QApplication(sys.argv)
-    window = MediaPipeTrackerGUI(
-        _parse_source(args.source), args.mode, model=args.model,
-        wilor_root=args.wilor_root, wilor_device=args.wilor_device, wilor_fast=args.wilor_fast)
-    window.show()
+    from handtrack.applications._splash import startup_splash
+
+    with startup_splash(app):
+        window = MediaPipeTrackerGUI(
+            _parse_source(args.source), args.mode, model=args.model,
+            wilor_root=args.wilor_root, wilor_device=args.wilor_device, wilor_fast=args.wilor_fast)
+        window.show()
     return app.exec_()
 
 

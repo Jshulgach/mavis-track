@@ -1841,10 +1841,13 @@ def main():
     palette.setColor(QPalette.Highlight, QColor(0, 120, 212))
     palette.setColor(QPalette.HighlightedText, Qt.black)
     app.setPalette(palette)
-    window = StereoHandTrackerGUI(model=args.model, mode=args.mode, wilor_root=args.wilor_root,
-                                   wilor_device=args.wilor_device, wilor_fast=args.wilor_fast,
-                                   wilor_batch_size=args.wilor_batch_size)
-    window.show()
+    from handtrack.applications._splash import startup_splash
+
+    with startup_splash(app):
+        window = StereoHandTrackerGUI(model=args.model, mode=args.mode, wilor_root=args.wilor_root,
+                                       wilor_device=args.wilor_device, wilor_fast=args.wilor_fast,
+                                       wilor_batch_size=args.wilor_batch_size)
+        window.show()
     sys.exit(app.exec_())
 
 

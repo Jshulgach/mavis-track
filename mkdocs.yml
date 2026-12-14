@@ -1,4 +1,4 @@
-site_name: MAVIS
+site_name: MaViS
 site_description: Track hands, body, and face, reconstruct landmarks in calibrated 3D, and record or stream motion.
 site_url: https://jshulgach.github.io/mavis-track/
 repo_url: https://github.com/jshulgach/mavis-track
@@ -8,7 +8,7 @@ site_dir: site
 
 theme:
   name: material
-  logo: source/_static/hand-markers-icon.svg
+  logo: assets/mavis-logo.webp
   favicon: source/_static/hand-markers-icon.svg
   features:
     - navigation.tabs

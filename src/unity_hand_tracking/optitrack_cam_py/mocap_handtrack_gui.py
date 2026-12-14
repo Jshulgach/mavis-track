@@ -2807,13 +2807,16 @@ def main(argv=None):
     if args.model == "wilor" and args.mode != "hands":
         parser.error("WiLoR supports hands only")
     configure_high_dpi()
-    app = QApplication(sys.argv)
+    app = QApplication.instance() or QApplication(sys.argv)
     apply_dashboard_palette(app)
-    window = StereoHandTrackerGUI(
-        calc_splay=args.calc_splay, model=args.model, mode=args.mode, wilor_root=args.wilor_root,
-        wilor_device=args.wilor_device, wilor_fast=args.wilor_fast,
-        wilor_batch_size=args.wilor_batch_size)
-    window.show()
+    from handtrack.applications._splash import startup_splash
+
+    with startup_splash(app):
+        window = StereoHandTrackerGUI(
+            calc_splay=args.calc_splay, model=args.model, mode=args.mode, wilor_root=args.wilor_root,
+            wilor_device=args.wilor_device, wilor_fast=args.wilor_fast,
+            wilor_batch_size=args.wilor_batch_size)
+        window.show()
     try:
         return app.exec_()
     finally:

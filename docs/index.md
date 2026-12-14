@@ -8,9 +8,7 @@ hide:
 
 <header class="mavis-project__hero" markdown="1">
 
-# MAVIS
-
-<p class="mavis-project__name">Motion Analysis and Visual Interaction Suite</p>
+<h1><img class="mavis-project__wordmark" src="assets/mavis-logo.webp" alt="MaViS" width="2025" height="776" fetchpriority="high"></h1>
 
 <p class="mavis-project__summary">Track hands, body, and face with webcams or OptiTrack. Reconstruct movement in calibrated 3D, plot landmarks live, and record trials.</p>
 

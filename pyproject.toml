@@ -88,7 +88,7 @@ handtrack-optitrack-test-sender = "unity_hand_tracking.optitrack_cam_py.test_sen
 package-dir = { "" = "src" }
 
 [tool.setuptools.package-data]
-mavis_track = ["py.typed", "*.pyi"]
+mavis_track = ["py.typed", "*.pyi", "assets/*.png"]
 unity_hand_tracking = ["*_Hand_Listener.cs"]
 
 [tool.setuptools.exclude-package-data]

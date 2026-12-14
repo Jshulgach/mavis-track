@@ -1,8 +1,12 @@
-# MAVIS
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/Jshulgach/mavis-track/main/src/mavis_track/assets/mavis-logo.png" alt="MaViS" width="560">
+</h1>
 
 **Motion Analysis and Visual Interaction Suite** tracks hands, body pose, and
 face landmarks from cameras and video. Use the desktop dashboard for live
 tracking and calibrated 3D reconstruction, or pass your own frames to the Python API.
+The desktop dashboards and Studio show the MaViS wordmark during startup, using
+artwork bundled with the package.
 
 [![CI](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml/badge.svg)](https://github.com/Jshulgach/mavis-track/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/mavis-track)](https://pypi.org/project/mavis-track/)
