@@ -458,12 +458,16 @@ class StereoHandTrackerGUI(QMainWindow):
         self.webcam_settings_button.setToolTip("Open exposure and webcam device settings.")
         self.webcam_settings_button.clicked.connect(self._open_webcam_settings)
         camera_buttons.addWidget(self.webcam_settings_button, 1)
+        self.camera_health_label = QLabel()
+        self.camera_health_label.setWordWrap(True)
+        self.camera_health_label.hide()
+        preview_layout.addWidget(self.camera_health_label)
         self.exposure_grid = QGridLayout()
         self.exposure_grid.addWidget(QLabel("Use for 3D"), 0, 0)
         self.exposure_grid.addWidget(QLabel("Camera source"), 0, 1)
         camera_layout.addLayout(self.exposure_grid)
         camera_settings = QPushButton("Camera settings…")
-        camera_settings.setToolTip("Adjust exposure or stop cameras to change the video mode and lens settings.")
+        camera_settings.setToolTip("Restart individual cameras or adjust exposure. Stop cameras to change video mode or lens settings.")
         camera_settings.clicked.connect(self._open_webcam_settings)
         camera_layout.addWidget(camera_settings)
         from handtrack.applications._webcam_recording_qt import WebcamRecordingControls
@@ -1264,6 +1268,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.tracker.cleanup()
             self.tracker = None
         self.is_running = False
+        self.camera_health_label.hide()
         self.view_3d_panel.clear()
         self._show_calibration_notice()
         for label in self.video_labels:
@@ -1283,6 +1288,12 @@ class StereoHandTrackerGUI(QMainWindow):
         if not self.tracker or self._proc_thread is None:
             self.stop_tracking()
             return
+        manager = self._dashboard_modes.manager()
+        issues = manager.camera_issues() if hasattr(manager, "camera_issues") else {}
+        if issues:
+            summary = ", ".join(f"source {source} {status}" for source, status in issues.items())
+            self.camera_health_label.setText(f"Camera {summary}. Open Camera settings to restart a feed.")
+        self.camera_health_label.setVisible(bool(issues))
         # Check if processing thread died unexpectedly
         if not self._proc_thread.is_alive():
             error = self._proc_thread.error or "Processing stopped"

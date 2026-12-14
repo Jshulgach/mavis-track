@@ -225,6 +225,8 @@ class WebcamControls(QWidget):
                 f"WB {actual.get('white_balance')} (auto {actual.get('auto_white_balance')})")
             if state.get("unverified"):
                 lines.append(f"Acknowledged mode requests without device readback: {state['unverified']}")
+            if state.get("status") == "stalled":
+                lines.append("Stalled · no recent frames")
             if state["pending"]:
                 lines.append("Settings pending / waiting for fresh frames")
             lines.extend(state["errors"].values())
@@ -405,6 +407,7 @@ class WebcamSetupDialog(QDialog):
         self._tiles_by_source = {}
         self._labels_by_source = {}
         self._titles_by_source = {}
+        self._restart_by_source = {}
         self._tile_aspect = None
         self.use_button = QPushButton("Start calibration" if require_fixed_focus else
                                       "Save and continue" if self.owns_manager else "Save and close")
@@ -548,6 +551,7 @@ class WebcamSetupDialog(QDialog):
                 tile.deleteLater()
                 self._labels_by_source.pop(source)
                 self._titles_by_source.pop(source)
+                self._restart_by_source.pop(source)
             for source in self._catalog:
                 if source in containers:
                     containers[source].setParent(self.grid)
@@ -564,10 +568,15 @@ class WebcamSetupDialog(QDialog):
                     preview = ImagePreview()
                     preview.setStyleSheet("background-color: #111; border: 1px solid #333;")
                     layout.addWidget(preview, 1)
+                    restart = QPushButton("Restart camera")
+                    restart.setAccessibleName(f"Restart camera source {source}")
+                    restart.clicked.connect(lambda _checked, source=source: self.restart_camera(source))
+                    layout.addWidget(restart)
                     apply_text_font(container, self.font())
                     containers[source] = container
                     self._labels_by_source[source] = preview
                     self._titles_by_source[source] = title
+                    self._restart_by_source[source] = restart
                 grid.addWidget(containers[source], i // self.grid.columns, i % self.grid.columns)
                 containers[source].show()
         for source, title in self._titles_by_source.items():
@@ -576,18 +585,33 @@ class WebcamSetupDialog(QDialog):
         self._refresh_previews()
 
     def _refresh_previews(self):
-        if self.manager and self._want_running and self.manager.backend == self._resolved_backend:
+        active = self.manager and self._want_running and self.manager.backend == self._resolved_backend
+        issues = {}
+        if active:
             if hasattr(self.manager, "get_frames_by_source"):
                 frames = self.manager.get_frames_by_source()
             else:
                 frames = dict(zip(self.manager.camera_indices, self.manager.get_all_frames()))
+            if hasattr(self.manager, "camera_issues"):
+                issues = self.manager.camera_issues()
         else:
             frames = {}
+        restart_available = (self._future is None and not self._closing and not self._focus_pending
+                             and not self.selection_timer.isActive() and not self._selection_pending
+                             and getattr(self.manager, "recorder", None) is None)
         for source, label in self._labels_by_source.items():
+            restart = self._restart_by_source[source]
+            can_restart = bool(active and source in frames and hasattr(self.manager, "restart_camera"))
+            restart.setVisible(can_restart)
+            restart.setEnabled(can_restart and restart_available)
             frame = frames.get(source) if source in self._selected else None
-            if frame is None:
+            issue = issues.get(source)
+            if frame is None or issue:
                 label.clear()
                 label.setText("Camera stopped" if source not in self._selected or not self._want_running
+                              else "Stalled · no recent frames" if issue == "stalled"
+                              else "Restarting camera…" if issue == "restarting"
+                              else "Camera unavailable" if issue == "failed"
                               else "Starting camera…" if self._future is not None else "Camera unavailable")
                 continue
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -596,6 +620,15 @@ class WebcamSetupDialog(QDialog):
                 self._tile_aspect = w / h
                 self.grid.set_image_aspect(self._tile_aspect)
             label.setPixmap(QPixmap.fromImage(QImage(rgb.data, w, h, rgb.strides[0], QImage.Format_RGB888)))
+
+    def restart_camera(self, source):
+        if not self._restart_by_source[source].isEnabled():
+            return
+        self.status.setText(f"Restarting camera source {source}…")
+        self._operation = "restart_camera"
+        self._future = self.executor.submit(self.manager.restart_camera, source)
+        self._update_actions()
+        self._refresh_previews()
 
     def select_checked(self):
         if not self.owns_manager or self.geometry_locked:
@@ -695,6 +728,9 @@ class WebcamSetupDialog(QDialog):
                     self._operation_error = ""
                     self.bind()
                     self.status.setText("Cameras stopped. Selection is retained; Start selected cameras to resume.")
+                elif operation == "restart_camera":
+                    future.result()
+                    self.status.setText("Camera restarted.")
                 else:
                     self.manager, error = future.result()
                     self._operation_error = error
@@ -705,10 +741,12 @@ class WebcamSetupDialog(QDialog):
                     self.status.setText(f"{retry} {message}".strip())
                 self._update_actions()
             except Exception as exc:  # noqa: BLE001 - Surface background discovery/driver failures.
-                self._operation_error = str(exc)
+                if operation != "restart_camera":
+                    self._operation_error = str(exc)
                 self._preview_running = bool(self.manager and self.manager.workers)
                 self.bind()
-                self.status.setText(str(exc) + " — close the driver dialog and retry.")
+                self.status.setText(str(exc) if operation == "restart_camera"
+                                    else str(exc) + " — close the driver dialog and retry.")
                 if operation == "close":
                     self._stopping = self._closing = self._accepting = False
                     self.cancel_button.setEnabled(True)
@@ -785,6 +823,8 @@ class WebcamSetupDialog(QDialog):
                 raise ValueError(self._operation_error)
             if not self._want_running or not self._preview_running or list(self.manager.camera_indices) != self._selected:
                 raise ValueError("Start the selected cameras and wait for live previews before saving")
+            if hasattr(self.manager, "camera_issues") and self.manager.camera_issues():
+                raise ValueError("Restart the unavailable cameras before continuing")
             sizes = [self.manager.get_resolution(i) for i in range(self.manager.num_cameras)]
             if not sizes or any(width <= 0 or height <= 0 for width, height in sizes):
                 raise ValueError("Wait for each selected camera to report its actual resolution")

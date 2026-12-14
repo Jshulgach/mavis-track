@@ -7,7 +7,7 @@ authors:
     family-names: Shulgach
   - given-names: Lokesh
     family-names: Sriram
-version: 0.3.1
+version: 0.3.2
 license: MIT
 repository-code: https://github.com/Jshulgach/mavis-track
-url: https://pypi.org/project/mavis-track/0.3.1/
+url: https://pypi.org/project/mavis-track/

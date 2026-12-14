@@ -33,6 +33,12 @@ bandwidth when the driver supports it. These are requests, not a complete list o
 advertised modes: verify the actual resolution, format and reported/received FPS
 shown below the controls. A driver may report no FPS; received FPS is measured.
 
+If a preview shows **Stalled**, use **Restart camera** on that camera's tile.
+MAVIS reopens that source with its current mode and leaves other feeds running.
+In the live dashboard, open **Camera settings…** to reach the same preview
+tiles. End an active recording before restarting a feed. If a camera driver
+stays blocked or the camera disconnects, check its USB connection and retry.
+
 Exposure uses driver units, including negative values, rather than a universal
 millisecond scale. On DirectShow, MAVIS reads native min/max/step and auto/manual
 capabilities. Unsupported controls are disabled. An unknown range is labelled as
