@@ -101,8 +101,8 @@ and LSL.
   author  = {Shulgach, Jonathan and Sriram, Lokesh},
   title   = {{MAVIS}: Motion Analysis and Visual Interaction Suite},
   year    = {2026},
-  version = {0.3.0},
-  url     = {https://github.com/Jshulgach/mavis-track/releases/tag/v0.3.0}
+  version = {0.3.2},
+  url     = {https://github.com/Jshulgach/mavis-track/releases/tag/v0.3.2}
 }
 ```
 
