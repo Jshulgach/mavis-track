@@ -28,7 +28,18 @@ The dashboard starts at 0.60.
 RTMO-s estimates body landmarks and finds people in the same pass. MAVIS uses
 the calibrated person lock and torso checks before streaming. The optional
 **Verified person-lock fallback** can use current arm landmarks when the
-torso match briefly fails. A missing landmark stays missing in the stream.
+torso match briefly fails.
+
+In RTMO-s body-only mode, this option also checks unused synchronized
+cameras when a single confirmed torso track has fewer than two views
+of a shoulder. Each extra camera must match the original track uniquely
+using calibrated arm and torso landmarks. Extra views cannot authorize
+other cameras or change the person lock.
+
+MAVIS triangulates only the missing shoulders in a separate pass. It keeps
+the original track's timestamp and all existing 3D measurements. A new
+shoulder must pass the usual reconstruction checks and agree with the
+measured torso. Otherwise it stays missing in the rig landmarks.
 
 
 ### Brief left shoulder gaps in MyoArm

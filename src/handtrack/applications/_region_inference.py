@@ -25,8 +25,9 @@ from ._person_selection import (
     person_numbers,
     rig_people,
     selected_pixels,
+    supplement_body_views,
 )
-from ._region_geometry import BodyPoseSmoother, reconstruct_regions
+from ._region_geometry import BodyPoseSmoother, reconstruct_regions, recover_shoulders
 
 
 @dataclass(frozen=True)
@@ -277,8 +278,14 @@ class RegionInferenceWorker(threading.Thread):
         if continuation is None:
             continuation = lock.update(groups, stamp, ambiguous=ambiguous, visible_count=max(map(len, detections)))
         tracks, selected, status = continuation
+        shoulder_views = None
         if selected is not None:
             views, preview_id = tracks[selected][1], selected
+            if (body_backend == "rtmo" and rtmpose_person_fallback and regions == ("pose",)
+                    and len(tracks) == 1 and groups and not ambiguous):
+                expanded = supplement_body_views(views, detections, sources, stamps, self.tracker)
+                if len(expanded) > len(views):
+                    shoulder_views = expanded
         else:
             views, preview_id = lock.preview_views(tracks, detections, stamp)
             if views:
@@ -330,7 +337,7 @@ class RegionInferenceWorker(threading.Thread):
                 point = tuple(np.rint(visible.mean(axis=0)).astype(int))
                 for image in output[slot][1:]:
                     cv2.putText(image, f"Person {numbers.get(identifier, 1)}", point, cv2.FONT_HERSHEY_SIMPLEX, .7, color, 2)
-        return output, tracks, selected, status, masks, poses
+        return output, tracks, selected, status, masks, poses, shoulder_views
 
     @staticmethod
     def _selected_observation(observation, mask):
@@ -435,7 +442,8 @@ class RegionInferenceWorker(threading.Thread):
                             overlays.append(overlay)
                     else:
                         if select_person:
-                            views, tracks, person, person_status, masks, selected_poses = self._selected_views(
+                            (views, tracks, person, person_status, masks, selected_poses,
+                             shoulder_views) = self._selected_views(
                                 frames, sources, stamps, regions, person_lock, detection, tracking,
                                 rtmpose_person_fallback=rtmpose_person_fallback)
                             people = tuple(sorted(tracks))
@@ -467,6 +475,9 @@ class RegionInferenceWorker(threading.Thread):
                                                            for slot, stamp in enumerate(stamps))
                                                      if select_person else stamps)
                             reconstructed = reconstruct_regions(observations, sources, reconstruction_stamps, self.tracker)
+                            if select_person and shoulder_views:
+                                reconstructed = recover_shoulders(
+                                    reconstructed, tracks[person][1], shoulder_views, sources, stamps, self.tracker)
                         if body_filter_method == "kalman" or body_smoothing_seconds > 0:
                             reconstructed = body_filter.apply(
                                 reconstructed, body_smoothing_seconds, method=body_filter_method)

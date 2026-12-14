@@ -10,6 +10,7 @@ from handtrack.applications._person_selection import (
     detect_people,
     rig_people,
     selected_pixels,
+    supplement_body_views,
 )
 
 
@@ -214,3 +215,113 @@ def test_arm_fallback_preserves_torso_identity_and_confirmation(monkeypatch):
     np.testing.assert_array_equal(tracks[identity][0], center)
     assert lock.stamp == 1. and lock.tracks[identity][1] == views
     assert continue_at(1.181) is None
+
+
+def _cropped_rtmo_rig():
+    from types import SimpleNamespace
+
+    sources = (4, 7, 9)
+    offsets = (0., -.25, .25)
+    k = np.array([[700., 0., 320.], [0., 700., 240.], [0., 0., 1.]])
+    rig = SimpleNamespace(calibration_available=True, camera_ids=sources, _enabled_cameras=None, camera_matrices=[k] * 3,
+                          dist_coeffs=[np.zeros(5)] * 3, R_matrices=[np.eye(3)] * 3,
+                          projection_matrices=[k @ np.column_stack((np.eye(3), [x, 0., 0.]))
+                                               for x in offsets], max_reprojection_error=16.)
+    # The first two cameras match on hips and right shoulder. The third
+    # shares only a shoulder plus elbow and wrist with the second.
+    xyz = np.array([[-.18, -.20, 1.7], [.18, -.2, 1.7], [-.10, .26, 1.7], [.10, .26, 1.7],
+                    [-.23, .02, 1.65], [.23, .02, 1.65], [-.22, .12, 1.45], [.22, .12, 1.45]])
+    detections = []
+    for slot, x in enumerate(offsets):
+        uv, _ = cv2.projectPoints(xyz, np.zeros(3), np.array([x, 0., 0.]), k, np.zeros(5))
+        uv = uv[:, 0]
+        if slot == 0:
+            uv[0] = np.nan
+        elif slot == 2:
+            uv[1:4] = np.nan
+        detections.append([PersonView(slot, uv[:4], None, None, 640, uv[4:])])
+    stamps = (1., 1., 1.01)
+    groups, ambiguous = rig_people(detections, sources, stamps, rig, check_torso=True)
+    assert not ambiguous and len(groups) == 1
+    _, locked = groups[0]
+    assert set(locked) == {0, 1}
+    return rig, stamps, detections, locked, xyz
+
+
+def test_rtmo_supplement_requires_unique_synchronized_arm_geometry():
+    from dataclasses import replace
+
+    rig, stamps, detections, locked, _ = _cropped_rtmo_rig()
+    extra = detections[2][0]
+
+    def augment(*candidates, times=stamps):
+        return supplement_body_views(locked, [*detections[:2], list(candidates)], rig.camera_ids, times, rig)
+
+    assert augment(extra)[2] is extra
+    assert set(locked) == {0, 1}
+    assert augment(extra, times=(1., 1., 1.1)) == locked
+    assert augment(extra, times=(1., 1., None)) == locked
+    assert augment(replace(extra, arm_points=None)) == locked
+    assert augment(replace(extra, arm_points=extra.arm_points + [0., 200.])) == locked
+    assert augment(extra, replace(extra)) == locked
+    rig._enabled_cameras = {0, 1}
+    assert augment(extra) == locked
+
+
+def test_supplement_keeps_existing_shoulder_coverage_unchanged():
+    views = {i: PersonView(i, np.zeros((4, 2)), None, None) for i in range(2)}
+    assert supplement_body_views(views, [], (), (), None) is views
+
+
+def test_rtmo_extra_view_only_fills_missing_shoulder(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from handtrack.applications import _region_inference as inference
+    from handtrack.applications._landmark_sources import LandmarkObservation
+    from handtrack.applications._region_geometry import (
+        reconstruct_regions,
+        recover_shoulders,
+    )
+
+    rig, stamps, detections, locked, xyz = _cropped_rtmo_rig()
+    sources = rig.camera_ids
+    # The third view has an imperfect right elbow. It may help identify the
+    # person, but neither it nor its newer timestamp may affect the locked pose.
+    detections[2][0].arm_points[1, 0] += 10.
+    monkeypatch.setattr(inference, "detect_rtmo_people", lambda model, frame, slot: detections[slot])
+    worker = inference.RegionInferenceWorker(None, tracker=rig)
+    worker._rtmo = object()
+    frames = [np.zeros((8, 8, 3), np.uint8) for _ in sources]
+    lock = PersonLock()
+    with ThreadPoolExecutor(1) as worker._pool:
+        for enabled in (False, True):
+            _, tracks, person, _, _, poses, expanded = worker._selected_views(
+                frames, sources, stamps, ("pose",), lock, .5, .5, rtmpose_person_fallback=enabled)
+            assert person is not None and tracks[person][1] == locked
+            assert set(poses) == set(locked)
+            if not enabled:
+                assert expanded is None
+                original_id = person
+    assert person == original_id and set(expanded) == {0, 1, 2}
+
+    obs = []
+    for slot, view in locked.items():
+        xy = np.full((33, 2), np.nan)
+        xy[[11, 12, 23, 24]] = view.points
+        xy[13:17] = view.arm_points
+        key = ("rtmo", sources[slot], "body")
+        obs.append(LandmarkObservation(key, "", "body", "", "px", stamps[slot], xy, np.isfinite(xy).all(1), key))
+    original = reconstruct_regions(obs, sources, stamps[:2] + (None,), rig)
+    before, = original
+    after, = recover_shoulders(original, locked, expanded, sources, stamps, rig)
+    np.testing.assert_allclose(after.points[11], xyz[0], atol=1e-6)
+    assert after.camera_counts[11] == 2 and after.valid[11] and not before.valid[11]
+    assert before.timestamp == after.timestamp == 1.
+    np.testing.assert_array_equal(after.points[before.valid], before.points[before.valid])
+    np.testing.assert_array_equal(after.camera_counts[before.valid], before.camera_counts[before.valid])
+    assert after.valid.sum() == before.valid.sum() + 1
+
+    # A pair with low reprojection error can still put the shoulder metres
+    # behind the body. Reject the new measurement, preserving the torso.
+    expanded[2].points[0, 0] -= 130.
+    assert recover_shoulders(original, locked, expanded, sources, stamps, rig) is original
