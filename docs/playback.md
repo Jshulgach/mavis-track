@@ -63,6 +63,38 @@ and hollow points mark those estimates. They do not change the 3D data,
 coverage, gap counts, fit errors or measurements. The option remains
 active if you hide Diagnostics. Unbounded gaps stay blank.
 
+## Inspect a constrained hand
+
+Select **Hand model** on a calibrated hand take. **M** or **Next estimate**
+jumps to the next estimated interval for the selected landmark. Use
+**Diagnostics** to change landmarks, see which camera supplied the input,
+and check its reprojection error. Purple dashes, hollow joints and a
+purple timeline strip identify model estimates. The percentage added in
+purple is a share of all recorded frames, separate from measured coverage.
+The model and the short interpolation option are mutually exclusive.
+
+The fit runs locally on first use and needs recorded detections. It works
+best after **Recover occlusions**. It uses present and future observations,
+so it is for offline playback. The model shows raw multiview points as
+anchors. Turn it off to restore the normal filtered pose. The model never
+changes measurements, coverage, gap events or recording files.
+
+For each continuous subject track, the model learns 20 segment lengths,
+four palm distances and 15 unsigned bend limits. Lengths use medians of
+at least 20 multiview samples, preferring points seen by at least three
+cameras when 40 such samples exist. Bend limits use the 97th percentile
+plus a margin, bounded by software caps. These geometric limits do not
+represent a clinical range of motion or measure axial rotation.
+
+A missing point needs a current image detection and measured positions
+on either side, at most 600 ms apart. The closest credible camera ray
+guides the position. Nearby measured motion constrains the depth along
+that ray. The solver holds measured points fixed and adjusts missing
+ones toward the fitted lengths and permitted bends. Unsupported points,
+large projection errors and failed geometric checks leave gaps. Depth
+can still be ambiguous with a single camera. Compare the overlay against
+other available views before interpreting a movement.
+
 ## Raw recordings and offline comparison
 
 A raw camera folder starts in video-only mode. The player uses matching SDK

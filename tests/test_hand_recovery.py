@@ -162,3 +162,111 @@ def test_bridge_display_is_optional_and_excluded_from_coverage(tmp_path, monkeyp
     finally:
         w.close()
         app.processEvents()
+
+
+def test_hand_model_uses_camera_without_relabeling_measurements(tmp_path):
+    from handtrack.applications._constrained_hand import estimate_hand
+
+    d, _ = make_hand(tmp_path)
+    original = d.xyz.copy()
+    prior, source = estimate_hand(d)
+    assert (source[15:18] == 0).all()
+    assert np.isnan(prior[d.visible]).all()
+    np.testing.assert_allclose(prior[16, 8], [-0.006, 0.144, 1.0], atol=1.0e-9)
+    d.pixels[16, 0, :, 0] += 6
+    shifted, _ = estimate_hand(d)
+    assert shifted[16, 8, 0] > prior[16, 8, 0]
+    np.testing.assert_array_equal(d.xyz, original)
+    assert not d.visible[16].any() and not d.used[16].any()
+    assert d.coverage[8] == 92.5
+
+
+def test_hand_model_rejects_unsupported_estimates(tmp_path):
+    from handtrack.applications._constrained_hand import estimate_hand
+
+    d, _ = make_hand(tmp_path)
+    d.pixels[15] = np.nan
+    d.pixels[16, 2] = d.pixels[16, 0] + [110, 80]
+    d.pixels[17, 0, :, 0] += 180
+    estimates, cameras = estimate_hand(d)
+    assert np.isnan(estimates).all() and (cameras == -1).all()
+    for scenario in ("subject", "clock", "uncalibrated", "insufficient"):
+        d, _ = make_hand(tmp_path)
+        if scenario == "subject":
+            d.subjects[16] = 2
+        elif scenario == "clock":
+            d.times[16:] += 1.0
+        elif scenario == "uncalibrated":
+            d.calibrated = False
+            with pytest.raises(ValueError, match="calibrated"):
+                estimate_hand(d)
+            continue
+        else:
+            d.used[10:] = False
+        assert np.isnan(estimate_hand(d)[0]).all()
+
+
+def test_individual_lengths_and_bend_limits(tmp_path):
+    from handtrack.applications._constrained_hand import (
+        BENDS,
+        EDGES,
+        _accepted,
+        _angles,
+        _fit,
+        calibrate,
+    )
+
+    d, _ = make_hand(tmp_path)
+    d.xyz[:, 12, 1] += 0.008
+    model = calibrate(d.xyz, d.used.sum(1))
+    assert model is not None
+    assert model.lengths[7] == pytest.approx(0.018)
+    assert model.lengths[11] == pytest.approx(0.026)
+    assert len(model.limits) == 15
+    assert np.all(model.limits > 0)
+    # Fold the index tip back through its parent, with the correct length.
+    folded = d.xyz[[14]].copy()
+    folded[0, 8, 1] -= 0.036
+    cameras = np.full((1, 21), -1, int)
+    cameras[0, 8] = 0
+    d.pixels[14, 0, 8] = d.project(0, folded[0, 8])[0]
+    d.pixels[14, 1:, 8] = np.nan
+    assert not _accepted(d, np.array([14]), model, folded, cameras)[0, 8]
+    # Move a free tip too far. Fit toward the calibrated length without moving the anchors.
+    target = d.xyz[[14]].copy()
+    target[0, 8, 1] += 0.015
+    pose = _fit(model, d.xyz[[14]], target, cameras >= 0)
+    np.testing.assert_array_equal(pose[0, :8], d.xyz[14, :8])
+    assert pose[0, 8, 1] < target[0, 8, 1]
+    assert np.all(_angles(pose) <= model.limits + 1e-6)
+    assert EDGES[7] == (7, 8) and BENDS[5] == (6, 7, 8)
+
+
+def test_model_playback_toggle_and_next_estimate(tmp_path, monkeypatch):
+    from PyQt5.QtWidgets import QApplication
+
+    from handtrack.applications._reprojection_qt import Decoder, ReprojectionWindow
+
+    app = QApplication.instance() or QApplication([])
+    make_hand(tmp_path)
+    monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 3)
+    w = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    try:
+        w.diagnostics.click()
+        w.bridge.click()
+        w.next_estimate()
+        assert w.want == 16 and w.model.isChecked() and not w.bridge.isChecked()
+        w.i = 16
+        w.update_info()
+        assert w.estimated().all() and np.isfinite(w.display_pose()).all()
+        assert "Modeled" in w.metrics.text() and "Model input" in w.cam_status[0]
+        assert w.modeled_count == 3 and w.data.coverage[8] == 92.5
+        assert np.isnan(w.data.xyz[16]).all()
+        w.model.click()
+        assert not w.estimated().any() and np.isnan(w.display_pose()).all()
+        w.model.click()
+        w.bridge.click()
+        assert not w.model.isChecked()
+    finally:
+        w.close()
+        app.processEvents()
