@@ -194,6 +194,8 @@ def build_parser() -> argparse.ArgumentParser:
     gui_mode.add_argument("--studio", dest="advanced_hands", action="store_false",
                           help="explicitly open the single-camera/video Studio")
     gui_parser.set_defaults(advanced_hands=True)
+    gui_mode.add_argument("--playback", "--reprojection", dest="reprojection", metavar="RECORDING",
+                          help="open a MAVIS capture directory, manifest or .mavis.json playback bundle")
     gui_parser.add_argument("--source", default=None, help="Studio camera index or video path; requires --studio")
     gui_parser.add_argument("--mode", choices=("hands", "face", "pose", "holistic"), default="hands",
                             help="tracking mode; WiLoR supports hands only")
@@ -482,6 +484,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         from mavis_track.capture import run as run_control
 
         return run_control(args)
+
+    if args.command == "gui" and args.reprojection:
+        if args.source is not None:
+            parser.error("Playback supplies its own camera sources")
+        from ._reprojection_qt import launch
+
+        try:
+            return launch(args.reprojection)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            print(f"MAVIS review: {exc}", file=sys.stderr)
+            return 1
 
     selected_backend = None
     if hasattr(args, "backend"):

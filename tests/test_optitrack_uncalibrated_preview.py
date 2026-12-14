@@ -52,6 +52,9 @@ def rig(monkeypatch, tmp_path):
             self.stopped=False
             self.exposures=[]
             self.frames=[np.full((480,640,3),30,np.uint8) for _ in range(2)]
+            # The dashboard may render raw snapshots before the first inference result arrives.
+            self.workers = [SimpleNamespace(get_snapshot=lambda f=f: (f, time.perf_counter()))
+                            for f in self.frames]
             state.managers.append(self)
         def start_all(self):self.started=True
         def wait_ready(self):pass

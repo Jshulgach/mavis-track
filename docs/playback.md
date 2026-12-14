@@ -1,0 +1,98 @@
+# Playback in MaViS Studio
+
+Choose **Playback…** beside Live and Settings, or in single-camera Studio.
+Open a camera recording's `manifest.json` or a trusted local `.mavis.json`
+review bundle. The player opens in its own window. A running acquisition
+continues separately. Double-click a preview in Live or Playback to
+expand it, then double-click again to restore the grid.
+
+```shell
+mavis-track gui --playback path/to/recording
+mavis-track gui --playback trial.mavis.json
+```
+
+The older `--reprojection` spelling also works. Playback reads the original
+videos. Keep their drive connected. The CLI opens Playback without starting
+a camera or sending a live stream.
+
+## Review movement
+
+- Press Space to play or pause, use the arrow keys to step, or drag the timeline.
+  **Replay ±1 s** plays the two seconds around the current instant once.
+- In 3D, drag to orbit, right-drag to pan and scroll to zoom. Double-click to reset.
+  **Focus** follows the palm in hand recordings. Turn it off and enable
+  **Diagnostics** to see the calibrated cameras.
+- In hand bundles, finger colors match across cameras and 3D. **Hand zoom**
+  holds the last crop during tracking loss. Missing points stay missing.
+  The player initially seeks to the first frame with the most tracked joints.
+  Scrub to the far left for the beginning of the recording.
+- Green on the timeline means the selected point has a 3D measurement.
+  **Diagnostics** shows internal tracking gaps of at least 100 ms in pink.
+  Hand events cover the five fingertips. They can overlap. Use N and P to
+  step through events. [Shoulder comparisons](rtmo.md#inspect-camera-reprojection)
+  use a separate difference criterion.
+
+## Raw recordings and offline comparison
+
+A raw camera folder starts in video-only mode. The player uses matching SDK
+frame IDs when present. Ambiguous or missing samples leave the corresponding
+camera blank. Otherwise, the nearest host timestamp within half a frame
+period is matched to camera one, using each frame at most once. Host timing
+alone cannot establish hardware synchronization.
+
+Choose **Diagnostics → Reprocess…** for a hand bundle or a recording with
+at least two calibrated views. For a raw capture, the saved calibration
+must pass quality checks, use metres, and match the camera IDs and image sizes.
+The player verifies a recorded calibration hash when supplied.
+
+Reuse saved detections to adjust the consensus reprojection limit and
+low-pass time constant. Zero milliseconds disables smoothing. Filtering
+resets after a missing measurement or subject change. Alternatively, run
+MediaPipe or [WiLoR](wilor.md) on the full camera images for one participant
+and one hand. A full-frame pass can give different results from cropped
+infrared detections. If the bundle includes camera regions, **MediaPipe · IR crop**
+enhances local contrast in each saved region and maps detections back to
+the original pixels. This pass does not retry rotated images. Use saved
+detections to preserve any additional processing used during export.
+WiLoR needs its optional installation and model files.
+
+Switch between **Original** and **Reprocessed** to compare the same instant.
+Results are held in memory until another take or file is loaded, or the
+window closes. Reprocessing never rewrites source videos or pose files.
+
+White marks the selected camera detection. Gold marks the raw triangulated
+point projected through the lens model. The distance in original image
+pixels can differ from the undistorted fit residual. Solid camera rays
+contributed to the fit. Dashed rays were excluded. **3 px sensitivity**
+illustrates local geometric sensitivity. Small residuals alone cannot
+establish anatomical accuracy. The hand label score describes handedness.
+
+## Review bundle layout
+
+A JSON manifest contains a nonempty `takes` list. Each take supplies
+`name`, `mode`, `hz`, `threshold_px`, `size` (width and height), ordered
+`videos`, and paths to `index` and `poses`. Relative paths resolve beside
+the manifest. Optional fields include `camera_ids`, per-camera `sizes`,
+`side`, `detector` and `smooth_ms`. For cropped infrared tracking, `ir_regions`
+lists one rectangle per camera in left, top, right, bottom order (exclusive
+right and bottom). Set `source_labels` to true to reproduce native MediaPipe
+handedness labels when the original exporter used those labels directly.
+Keep participant-specific files outside Git.
+
+For N frames and C cameras the index is an N×C integer NPY array of
+strictly increasing zero-based video frame indices. The numeric NPZ pose
+archive uses J MediaPipe landmarks per frame. Use 21 for `hand`, 33 for
+`body`, 54 for `combined` (body followed by one hand), and 478 or 468 for
+`face` (specify `count` for 468). The legacy `shoulders` mode uses 33.
+
+| Arrays | Shape | Meaning |
+| --- | --- | --- |
+| `sdk`, `subjects` | N | Increasing frame IDs and subject IDs |
+| `times` (optional) | N | Increasing capture times in seconds |
+| `K`, `R`, `P`, `D` | C×3×3, C×3×3, C×3×4, C×14 | Intrinsics, world-to-camera rotations, projection matrices and padded OpenCV lens coefficients |
+| `xyz`, `baseline`, `filtered` | N×J×3 | Raw, comparison and displayed poses in rig metres |
+| `pixels`, `used` | N×C×J×2, N×C×J | Distorted pixels and boolean fit membership |
+| `handedness_score` (optional) | N×C | Detector hand label score |
+| `recovered`, `extra` (shoulders only) | N×33, N×C | Boolean recovered measurements and supplementary cameras |
+
+Use NaN for missing points and the same camera order throughout.

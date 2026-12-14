@@ -57,6 +57,7 @@ nav:
           - RTMO body tracking: rtmo.md
           - 3D viewer and plots: landmark-analysis.md
           - Recording: optitrack-recording.md
+          - Playback: playback.md
           - Vicon sync: vicon-sync.md
       - Develop:
           - Python API: integration.md

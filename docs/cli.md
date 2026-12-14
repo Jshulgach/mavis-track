@@ -12,6 +12,7 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 | `gui --backend webcam` | Advanced multi-camera inference dashboard |
 | `gui --backend optitrack` | Advanced OptiTrack inference dashboard |
 | `gui --studio --backend webcam` | Explicit single-camera/video Studio |
+| `gui --playback RECORDING` | [Playback](playback.md) from a camera folder, manifest or playback bundle |
 | `calibrate --backend webcam` | Capture and validate ChArUco calibration |
 | `replay-calibration --backend optitrack --latest` | Recompute the active calibration from the latest complete saved observations |
 | `board --backend webcam` | Generate calibration board |
