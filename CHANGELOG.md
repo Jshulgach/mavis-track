@@ -2,6 +2,11 @@
 
 ## mavis-track 0.3.2
 
+- Recover fresh, nearby stereo frames for calibrated region inference without
+  replaying older frames after settings changes; release history when inference
+  stops or the camera selection changes.
+- Preserve the caller's process priority when starting the webcam dashboard.
+
 - Flag stalled webcam feeds and show zero received FPS while frames are missing.
 - Restart one webcam from its preview tile using its current video settings.
   Other feeds keep running.

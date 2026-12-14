@@ -1793,25 +1793,7 @@ class StereoHandTrackerGUI(QMainWindow):
 # Main
 # =============================================================================
 def main():
-    # Lower process priority so we don't starve other applications
-    try:
-        import psutil
-
-        p = psutil.Process()
-        p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-        print("[Priority] Set to BELOW_NORMAL")
-    except Exception:
-        try:
-            import ctypes
-
-            BELOW_NORMAL = 0x00004000
-            ctypes.windll.kernel32.SetPriorityClass(
-                ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL
-            )
-            print("[Priority] Set to BELOW_NORMAL (ctypes)")
-        except Exception:
-            pass  # Non-critical — just means we run at normal priority
-
+    # Preserve the caller's scheduling priority for capture and publication.
     parser = argparse.ArgumentParser(description="Multi-camera tracking dashboard")
     parser.add_argument("--model", choices=("mediapipe", "wilor"), default="mediapipe")
     parser.add_argument("--mode", choices=("hands", "pose", "face", "holistic"), default="hands")

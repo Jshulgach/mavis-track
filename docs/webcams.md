@@ -246,6 +246,11 @@ landmark streams. Webcam WiLoR provides per-camera hand mesh and joint previews.
 WiLoR needs its
 [separate environment and assets](wilor.md).
 
+With two calibrated cameras, region inference can select a fresh buffered frame
+when the latest host receipt times differ by more than 50 ms. Frames still
+expire after 250 ms, and capture does not wait for the other camera. Receipt-time
+alignment does not establish synchronized camera exposures.
+
 ### Select a person
 
 In **Live**, set **Person** to **Auto (single)** to lock onto a sole visible

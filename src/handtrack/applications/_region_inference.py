@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from mavis_track._capture import StereoSnapshots
 from mavis_track._torso_fallback import LeftShoulderFallback
 
 from ._landmark_sources import BODY_BACKEND_LABELS, LandmarkObservation, mediapipe_views
@@ -357,6 +358,7 @@ class RegionInferenceWorker(threading.Thread):
     def run(self):
         loaded = None
         last_stamps = last_revision = None
+        stereo = StereoSnapshots()
         body_filter = BodyPoseSmoother()
         torso_fallback = LeftShoulderFallback()
         person_lock = PersonLock()
@@ -368,6 +370,7 @@ class RegionInferenceWorker(threading.Thread):
                     enabled, revision, config = self._enabled, self._revision, self._config
                     person_request, requested_person = self._person_request
                 if not enabled:
+                    stereo.clear()
                     if loaded is not None:
                         self._close_models()
                         loaded = None
@@ -417,7 +420,11 @@ class RegionInferenceWorker(threading.Thread):
                         self._rtmpose_box_caches.clear()
                         body_filter.reset()
                         torso_fallback.reset()
-                    snapshots = [worker.get_snapshot() for worker in workers]
+                    if model == "mediapipe" and getattr(self.tracker, "calibration_available", False):
+                        snapshots = stereo.get(workers)
+                    else:
+                        stereo.clear()
+                        snapshots = [worker.get_snapshot() for worker in workers]
                     stamps = tuple(stamp if frame is not None else None for frame, stamp in snapshots)
                     if stamps == last_stamps or not any(frame is not None for frame, _ in snapshots):
                         self._stop_requested.wait(.01)
@@ -505,6 +512,7 @@ class RegionInferenceWorker(threading.Thread):
                             self._packet = None
                     self._stop_requested.wait(.02)
         finally:
+            stereo.clear()
             self._close_models()
             with self._lock:
                 self._packet = None
