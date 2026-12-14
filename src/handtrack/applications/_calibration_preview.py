@@ -214,6 +214,7 @@ def create_calibration_preview(manager, title, initial_exposure=10):
 class _OpenCVPreview:
     def __init__(self, controls, title):
         import cv2
+
         from ._branding import window_title
 
         title = window_title(title)
