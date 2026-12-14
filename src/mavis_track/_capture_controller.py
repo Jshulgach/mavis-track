@@ -1,4 +1,4 @@
-"""Standalone local controller for MAVIS recording and its Nexus trigger."""
+"""Standalone local controller for MaViS recording and its Nexus trigger."""
 import argparse
 import json
 import socket
@@ -22,12 +22,14 @@ def main(argv=None):
         QWidget,
     )
 
+    from handtrack.applications._branding import brand_window
+
     app = QApplication.instance() or QApplication(sys.argv)
 
     class Controller(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle('Nexus + MAVIS capture')
+            brand_window(self, 'Nexus capture controller')
             self.client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.client.connect(('127.0.0.1', args.port))
             self.client.setblocking(False)
@@ -41,7 +43,7 @@ def main(argv=None):
             self.stop = QPushButton('Stop both recordings')
             self.layout.addWidget(self.start)
             self.layout.addWidget(self.stop)
-            self.status = QLabel('Checking MAVIS…')
+            self.status = QLabel('Checking MaViS…')
             self.status.setWordWrap(True)
             self.layout.addWidget(self.status)
             self.result = QLabel('')
@@ -96,24 +98,24 @@ def main(argv=None):
                     self.result.setText(response['error'])
                     return
                 if action in ('start', 'stop'):
-                    self.result.setText(f'MAVIS handled {action}; verify Nexus capture in Nexus.')
+                    self.result.setText(f'MaViS handled {action}; verify Nexus capture in Nexus.')
                 active = response['recording'] or response['finishing']
                 self.name.setEnabled(not active)
                 self.start.setEnabled(not active and response['nexus_enabled'])
                 self.stop.setEnabled(response['recording'] and not response['finishing'])
                 nexus = ('Nexus requests enabled; capture unconfirmed.' if response['nexus_enabled']
-                         else 'Enable Nexus network requests in MAVIS to start both.')
+                         else 'Enable Nexus network requests in MaViS to start both.')
                 self.status.setText(response['detail'] + '\n' + nexus)
             except (ValueError, KeyError, TypeError, AttributeError):
-                self.status.setText('Invalid response from MAVIS')
+                self.status.setText('Invalid response from MaViS')
 
         def no_reply(self):
             action = self.pending
             self.pending = None
             self.start.setEnabled(False)
             self.stop.setEnabled(False)
-            self.status.setText('No MAVIS reply. Check MAVIS directly; command outcome is unknown.'
-                                if action in ('start', 'stop') else 'MAVIS unavailable. Check local control setup.')
+            self.status.setText('No MaViS reply. Check MaViS directly; command outcome is unknown.'
+                                if action in ('start', 'stop') else 'MaViS unavailable. Check local control setup.')
 
         def closeEvent(self, event):
             self.client.close()

@@ -178,7 +178,7 @@ def test_separate_review_window_renders_and_closes_offscreen(trial, tmp_path, mo
     observed = []
     def finish():
         for widget in app.topLevelWidgets():
-            if widget.windowTitle().startswith('Synchronized review'):
+            if widget.objectName() == 'mavisSyncReview':
                 observed.extend(label.pixmap() is not None for label in widget.findChildren(QLabel))
                 widget.close()
         app.quit()

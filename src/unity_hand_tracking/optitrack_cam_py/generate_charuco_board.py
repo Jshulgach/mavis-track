@@ -78,7 +78,7 @@ def main():
 
     # Also show it
     display = cv2.resize(board_img, (img_width // 2, img_height // 2))
-    cv2.imshow("ChArUco Board - Press any key to close", display)
+    cv2.imshow("MaViS · ChArUco board - Press any key to close", display)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 

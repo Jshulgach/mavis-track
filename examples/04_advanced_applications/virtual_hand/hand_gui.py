@@ -21,7 +21,7 @@ FINGER_INDICES = {
 class HandPoseGUI(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MANO Finger Control")
+        self.setWindowTitle("MaViS · MANO finger control")
         self.layout = QVBoxLayout()
 
         self.mano_layer = ManoLayer(mano_root=model_path, use_pca=False, flat_hand_mean=True)

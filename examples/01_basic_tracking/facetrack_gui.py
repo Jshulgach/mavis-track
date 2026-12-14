@@ -104,7 +104,7 @@ class FaceTrackerGUI(QMainWindow):
 
     def init_ui(self):
         """Initialize the user interface."""
-        self.setWindowTitle("Face Tracker with Controls")
+        self.setWindowTitle("MaViS · Face tracking demo")
         self.setMinimumSize(1400, 800)
 
         # Central widget

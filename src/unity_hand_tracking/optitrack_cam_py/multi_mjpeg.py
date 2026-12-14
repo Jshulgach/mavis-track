@@ -649,7 +649,7 @@ def main():
 
     mgr.start_all()
 
-    window_name = "OptiTrack Multi-Camera Live Feed"
+    window_name = "MaViS · OptiTrack preview"
     cv2.namedWindow(window_name, cv2.WINDOW_AUTOSIZE)
 
     try:

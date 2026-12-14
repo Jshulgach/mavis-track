@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from handtrack.applications._branding import brand_window
 from mavis_track._webcam_settings import CameraSetupCancelled, load_profile
 
 from ._dashboard_qt import apply_dashboard_theme
@@ -295,7 +296,7 @@ class WebcamSetupDialog(QDialog):
         self._focus_deadline = 0.
         profile = load_profile()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="webcam-setup")
-        self.setWindowTitle("MAVIS · USB webcam setup")
+        brand_window(self, "USB webcam setup")
         apply_dashboard_theme(self)
         font = QFont(self.font())
         font.setPointSizeF(max(11., font.pointSizeF()))

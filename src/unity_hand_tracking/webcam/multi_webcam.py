@@ -890,7 +890,7 @@ def main():
         if hasattr(manager, "_qt_app"):
             return 0
         manager.start_all()
-        window_name = "Webcam Multi-Camera Live Feed"
+        window_name = "MaViS · Webcam preview"
         cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
         while True:
             cv2.imshow(window_name, manager.get_grid())

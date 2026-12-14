@@ -19,7 +19,7 @@ def main():
                     cv2.circle(frame, point, 10, (0, 220, 255), 2)
                     cv2.putText(frame, f"{hand.handedness} #{hand.track_id}", point,
                                 cv2.FONT_HERSHEY_SIMPLEX, .6, (0, 220, 255), 2)
-                cv2.imshow("MAVIS", frame)
+                cv2.imshow("MaViS", frame)
                 if cv2.waitKey(1) & 0xFF in (27, ord("q")):
                     break
     finally:

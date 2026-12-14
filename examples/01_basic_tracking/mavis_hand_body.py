@@ -35,7 +35,7 @@ def main():
                         f"Body: {flags.body.name}")
                 cv2.putText(frame, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX,
                             .45, (255, 255, 255), 1)
-                cv2.imshow("MAVIS hand/body", frame)
+                cv2.imshow("MaViS · Hand/body tracking", frame)
                 if cv2.waitKey(1) & 0xFF in (27, ord("q")):
                     break
     finally:

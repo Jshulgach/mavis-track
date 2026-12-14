@@ -121,12 +121,15 @@ def show_replay(data):
     from PyQt5.QtCore import Qt, QTimer
     from PyQt5.QtGui import QImage, QPixmap
     from PyQt5.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QGridLayout, QLabel, QSlider, QPushButton
+    from ._branding import brand_window
+
     app = QApplication.instance() or QApplication([])
 
     class Window(QMainWindow):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle(f"Synchronized review — {data.manifest.get('trial_name', 'trial')}")
+            self.setObjectName("mavisSyncReview")
+            brand_window(self, f"Synchronized review — {data.manifest.get('trial_name', 'trial')}")
             self.resize(1100, 800)
             widget = QWidget()
             layout = QVBoxLayout(widget)

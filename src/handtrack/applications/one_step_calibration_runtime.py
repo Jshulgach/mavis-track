@@ -49,7 +49,7 @@ def main(backend: str = "webcam"):
     num_cameras = manager.num_cameras
     img_size = manager.get_resolution(0)
 
-    window_name = f"{backend.title()} One-Step ChArUco Calibration"
+    window_name = f"MaViS · {backend.title()} one-step calibration"
     cv2.namedWindow(window_name, cv2.WINDOW_AUTOSIZE)
 
     print("Running one-step calibration capture. Press 'q' to quit early.")

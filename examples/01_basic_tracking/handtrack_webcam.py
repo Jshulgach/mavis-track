@@ -12,7 +12,7 @@ except ModuleNotFoundError:
     from handtrack.tracker import HandTracker
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Hand Tracker with Optional 3D Visualization and Angle Logging")
+    parser = argparse.ArgumentParser(description="MaViS hand tracking with optional 3D visualization and angle logging")
     parser.add_argument('--camera_id', type=str, default='0', help='Camera ID or video file path')
     parser.add_argument('--img_size', type=int, nargs=2, default=(1080, 720), help='Image size (width height)')
     parser.add_argument('--save_angles', action='store_true', help='Save joint angle log to CSV')

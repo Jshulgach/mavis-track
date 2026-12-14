@@ -201,7 +201,7 @@ class LSLJointAnglesVisualizer(QMainWindow):
         self.show_side = False
         self.show_iso = True
 
-        self.setWindowTitle("LSL JointAngles 3D Visualizer")
+        self.setWindowTitle("MaViS · LSL joint-angle viewer")
         self.setMinimumSize(1100, 760)
 
         self._init_ui()

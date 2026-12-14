@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from handtrack.applications._branding import brand_window
 from handtrack.tracker import TrackingMode
 
 from ._preview_worker import PreviewWorker
@@ -64,7 +65,7 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.frames = 0
         self.fps_started = time.perf_counter()
 
-        self.setWindowTitle("MAVIS · Tracking Studio")
+        brand_window(self, "Tracking Studio")
         self.resize(980, 720)
         self._build_ui()
 

@@ -806,7 +806,7 @@ class MainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self._settings = initial_settings
         self._snapshot: dict[str, Any] = {}
-        self.setWindowTitle("Finger Angle Stream Console")
+        self.setWindowTitle("MaViS · Finger angle stream console")
         self.resize(1420, 900)
         self.setMinimumSize(1220, 760)
 
@@ -1365,7 +1365,7 @@ def main() -> int:
     args = parser.parse_args()
 
     app = QtWidgets.QApplication(sys.argv)
-    app.setApplicationName("Finger Angle Stream Console")
+    app.setApplicationName("MaViS · Finger angle stream console")
     app.setOrganizationName("Local")
     apply_theme(app)
 

@@ -212,7 +212,7 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def init_ui(self):
         """Initialize the user interface."""
-        self.setWindowTitle(f"Stereo Hand Tracker - {NUM_CAMERAS} Cameras")
+        self.setWindowTitle(f"MaViS · Stereo hand demo · {NUM_CAMERAS} cameras")
         self.setMinimumSize(1600, 900)
 
         central_widget = QWidget()
@@ -696,7 +696,7 @@ class StereoHandTrackerGUI(QMainWindow):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Stereo Hand Tracker")
+    parser = argparse.ArgumentParser(description="MaViS multi-camera tracking dashboard")
     args = parser.parse_args()
 
     app = QApplication(sys.argv)

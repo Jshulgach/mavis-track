@@ -1,19 +1,17 @@
 """Logo-only, local-asset startup artwork for the desktop entry points."""
 from contextlib import contextmanager
-from importlib.resources import files
 
 from PyQt5.QtCore import QEventLoop, Qt
-from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import QSplashScreen
+
+from ._branding import brand_application, logo_pixmap
 
 
 @contextmanager
 def startup_splash(app):
     """Show the packaged logo during initialization and close even on errors."""
-    artwork = QPixmap()
-    data = files("mavis_track").joinpath("assets/mavis-logo.png").read_bytes()
-    if not artwork.loadFromData(data, "PNG"):
-        raise RuntimeError("The packaged MaViS logo could not be loaded")
+    artwork = logo_pixmap()
+    brand_application(app, artwork)
     screen = app.primaryScreen()
     width = min(640, int(screen.availableGeometry().width() * .7)) if screen else 640
     ratio = screen.devicePixelRatio() if screen else 1.

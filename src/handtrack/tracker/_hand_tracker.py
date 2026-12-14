@@ -339,7 +339,7 @@ class HandTracker:
         if self.last_angles:
             print("drawing histogram")
             self._draw_joint_angle_histogram(frame, self.last_angles)
-        cv2.imshow("Hand Tracker", frame)
+        cv2.imshow("MaViS · Hand tracking", frame)
 
     def _wrap_to_hand(self, coords):
         """

@@ -1,6 +1,6 @@
-# Hand Landmark Tracker Examples
+# MaViS Examples
 
-This directory contains organized examples demonstrating various capabilities of the Hand Landmark Tracker package.
+This directory contains organized examples demonstrating various capabilities of MaViS.
 
 ## Directory Structure
 
@@ -436,12 +436,5 @@ When adding new examples:
 
 ## Citation
 
-If you use these examples in your research, please cite:
-```
-@software{hand_landmark_tracker,
-  author = {Shulgach, Jonathan},
-  title = {Hand Landmark Tracker},
-  year = {2025},
-  url = {https://github.com/Jshulgach/mavis-track}
-}
-```
+For the current software citation, see [CITATION.cff](../CITATION.cff) and the
+[MaViS project page](https://jshulgach.github.io/mavis-track/#software-citation).

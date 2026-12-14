@@ -6,13 +6,26 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
-from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QDialog,
+    QGridLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
-from handtrack.processing._workspace_origin import WorkspaceOrigin, estimate_workspace, load_workspace, save_workspace
+from handtrack.applications._branding import brand_window
+from handtrack.processing._workspace_origin import (
+    WorkspaceOrigin,
+    estimate_workspace,
+    load_workspace,
+    save_workspace,
+)
 from mavis_track._capture import snapshots
-
 
 _capture_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="workspace-origin")
 
@@ -74,7 +87,7 @@ def show_workspace_detections(parent, result, message):
     dialog = QDialog(parent)
     dialog.setObjectName("workspaceCapturePreview")
     dialog.setAttribute(Qt.WA_DeleteOnClose)
-    dialog.setWindowTitle("Workspace origin capture")
+    brand_window(dialog, "Workspace origin capture")
     layout = QVBoxLayout(dialog)
     status = QLabel(message)
     status.setTextFormat(Qt.PlainText)

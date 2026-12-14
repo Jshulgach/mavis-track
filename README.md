@@ -20,6 +20,10 @@ artwork bundled with the package.
 The lower panels show the detected landmarks in both webcam feeds.
 [Watch on the project page](https://jshulgach.github.io/mavis-track/).
 
+The desktop interface is **MaViS**. The shorter `mavis` command is an alias for
+`mavis-track`; for example, `mavis gui` opens the same dashboard. The PyPI package
+remains `mavis-track`. Main desktop window titles include the running version.
+
 ## Quick start
 
 Use 64-bit Python 3.10–3.12 in an active virtual environment.

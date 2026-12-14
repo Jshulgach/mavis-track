@@ -32,6 +32,8 @@ importlib.import_module("mavis_track.rtmpose").preload_studio_runtime()
 
 import cv2
 import numpy as np
+from handtrack.applications._branding import brand_window
+
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QColor, QImage, QPalette, QPixmap
 from PyQt5.QtWidgets import (
@@ -241,7 +243,7 @@ class StereoHandTrackerGUI(QMainWindow):
     # ------------------------------------------------------------------ #
     def init_ui(self):
         """Initialize the user interface."""
-        self.setWindowTitle("Stereo Hand Tracker")
+        brand_window(self, "Webcam dashboard")
         self.resize(1100, 760)
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -685,7 +687,8 @@ class StereoHandTrackerGUI(QMainWindow):
         )
         ports_info.setStyleSheet("color: #aaa; ")
         udp_layout.addWidget(ports_info)
-        self.lsl_info = QLabel("LSL: StereoHandTracker_Landmarks / _Angles")
+        self.lsl_info = QLabel("LSL: landmarks and joint angles")
+        self.lsl_info.setToolTip("Stream names: StereoHandTracker_Landmarks / StereoHandTracker_Angles")
         self.lsl_info.setWordWrap(True)
         self.lsl_info.setStyleSheet("color: #aaa; ")
         udp_layout.addWidget(self.lsl_info)
@@ -1794,7 +1797,7 @@ class StereoHandTrackerGUI(QMainWindow):
 # =============================================================================
 def main():
     # Preserve the caller's scheduling priority for capture and publication.
-    parser = argparse.ArgumentParser(description="Multi-camera tracking dashboard")
+    parser = argparse.ArgumentParser(description="MaViS multi-camera tracking dashboard")
     parser.add_argument("--model", choices=("mediapipe", "wilor"), default="mediapipe")
     parser.add_argument("--mode", choices=("hands", "pose", "face", "holistic"), default="hands")
     parser.add_argument("--wilor-root")

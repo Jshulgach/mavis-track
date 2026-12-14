@@ -13,7 +13,7 @@ from handtrack.tracker import CircularMarkerTracker
 class MarkerGUI(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Passive Marker Tracking GUI")
+        self.setWindowTitle("MaViS · Passive marker demo")
         self.setGeometry(100, 100, 1000, 700)
 
         self.tracker = CircularMarkerTracker()

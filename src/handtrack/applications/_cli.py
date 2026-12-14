@@ -6,6 +6,7 @@ import argparse
 import importlib
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 _BACKEND_ENTRYPOINTS = {
     "optitrack": {
@@ -170,8 +171,8 @@ def _add_backend_argument(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mavis-track",
-        description="MAVIS: Motion Analysis and Visual Interaction Suite.",
+        prog="mavis" if Path(sys.argv[0]).stem.casefold() == "mavis" else "mavis-track",
+        description="MaViS: Motion Analysis and Visual Interaction Suite.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -180,12 +181,12 @@ def build_parser() -> argparse.ArgumentParser:
     _headless_capture.add_arguments(subparsers.add_parser(
         "capture", help="serve headless multi-camera video recording over local UDP"))
     capture.add_arguments(subparsers.add_parser(
-        "control", help="check, start, or stop a local MAVIS recording"))
+        "control", help="check, start, or stop a local MaViS recording"))
 
     models_parser = subparsers.add_parser("models", help="prefetch the MediaPipe Tasks model files")
     models_parser.add_argument("tracking_modes", nargs="*", metavar="MODE",
                                help="model to download: hands, face, pose, or holistic; defaults to all")
-    gui_parser = subparsers.add_parser("gui", help="launch the advanced multi-camera hands dashboard")
+    gui_parser = subparsers.add_parser("gui", help="launch the multi-camera tracking dashboard")
     _add_backend_argument(gui_parser)
     gui_mode = gui_parser.add_mutually_exclusive_group()
     gui_mode.add_argument("--advanced-hands", dest="advanced_hands", action="store_true",

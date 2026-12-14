@@ -24,6 +24,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from handtrack.applications._branding import brand_window
+
 from ._dashboard_qt import apply_dashboard_theme
 from ._display import (
     CameraGrid,
@@ -46,7 +48,7 @@ class CalibrationPreview(QMainWindow):
         self._closing = False
         self._base_font = QFont(self.app.font())
         self._base_font.setPointSizeF(max(11.,self._base_font.pointSizeF()))
-        self.setWindowTitle(title)
+        brand_window(self, title)
         self.setFont(self._base_font)
         self.resize(1280,800)
         root = QWidget()

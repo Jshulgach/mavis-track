@@ -2,6 +2,9 @@
 
 ## mavis-track 0.3.2
 
+- Use MaViS branding, the packaged logo, and versioned titles across desktop
+  windows. Add `mavis` as a command alias while preserving `mavis-track`.
+
 - Recover fresh, nearby stereo frames for calibrated region inference without
   replaying older frames after settings changes; release history when inference
   stops or the camera selection changes.

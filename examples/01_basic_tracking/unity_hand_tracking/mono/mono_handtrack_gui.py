@@ -245,7 +245,7 @@ class HandTrackerGUI(QMainWindow):
 
     def init_ui(self):
         """Initialize the user interface."""
-        self.setWindowTitle("Hand Tracker with Controls")
+        self.setWindowTitle("MaViS · Monocular hand demo")
         self.setMinimumSize(1400, 800)
 
         # Central widget
@@ -897,7 +897,7 @@ class HandTrackerGUI(QMainWindow):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Hand Tracker with Control Panel")
+    parser = argparse.ArgumentParser(description="MaViS monocular hand tracking demo")
     parser.add_argument('--camera_id', type=int, default=0, help='Default camera ID')
     parser.add_argument('--img_size', type=int, nargs=2, default=(1080, 720), help='Image size (width height)')
     args = parser.parse_args()

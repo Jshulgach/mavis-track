@@ -1,5 +1,7 @@
 # CLI reference
 
+Use `mavis` or `mavis-track` with the same arguments. The desktop product name is **MaViS**; the PyPI distribution remains `mavis-track`.
+
 The primary command is `mavis-track`. The `handtracker` alias remains
 for compatibility. Use `mavis-track COMMAND --help` for all options.
 

@@ -85,7 +85,7 @@ def main(argv=None):
                 if body is not None:
                     _draw_body(canvas, body, visibility, threshold)
                 if not args.no_display:
-                    cv2.imshow("MAVIS Replay", canvas)
+                    cv2.imshow("MaViS · Replay", canvas)
                     target = (index + 1) / args.fps if args.fps else (
                         following[2] - origin if following is not None else stamp - origin + 1 / rate)
                     delay = max(1, int((target - (time.perf_counter() - started)) * 1000))

@@ -31,7 +31,7 @@ class LandmarkSelector:
     """
     def __init__(self, root, sample_rate=1000):
         self.root = root
-        self.root.title("EMG Trial Selector")
+        self.root.title("MaViS · EMG trial selector")
 
         self.landmark_data = None
         self.landmark_labels = None
