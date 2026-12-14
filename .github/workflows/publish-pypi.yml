@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install build twine
-      - run: python -m build
+      - run: python -m pip install --upgrade uv twine
+      - run: uv build
       - run: python -m twine check dist/*
       - name: Check for an existing PyPI release
         id: publication
@@ -45,4 +45,7 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          # Match python-open-ephys token publishing when configured; otherwise use OIDC.
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true

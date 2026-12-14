@@ -18,9 +18,9 @@ the reusable validation used by publishing always runs the complete matrix.
 4. Verify release artifacts contain notices and Unity listener scripts, with
    no proprietary SDK headers, DLLs, libraries, extensions, or runtime datasets.
    Curated examples use `scripts/package_examples.py` and an allowlist.
-5. Configure PyPI/TestPyPI trusted publishing for this GitHub repository and
-   the `pypi`/`testpypi` environments. Use environment approval protection for
-   production publishing.
+5. Configure authentication for the `pypi`/`testpypi` environments using the
+   API-token setup below or Trusted Publishing. Use environment approval
+   protection for production publishing.
 6. Publish TestPyPI through the manual workflow; test a fresh install using the
    built wheel or the TestPyPI package with dependencies from PyPI.
 7. Verify the release tag matches the package version and review which artifacts
@@ -45,6 +45,44 @@ exposure claims are outside this initial release's verified capabilities.
 The old Git history contains proprietary development copies. New Python and
 example artifacts exclude them; do not rewrite history as part of this change.
 Review any repository-history distribution obligations separately.
+
+## GitHub release publication
+
+The workflows use the same `uv build` and PyPA publishing action as
+`python-open-ephys`, with MaViS's complete CI matrix and release checks retained.
+Production is `.github/workflows/publish-pypi.yml`; the manual TestPyPI rehearsal
+is `.github/workflows/publish-testpypi.yml`.
+
+For API-token authentication, configure these GitHub Actions secrets in
+`Jshulgach/mavis-track` (repository secrets or their matching environments):
+
+| Index | Environment | Secret | Token scope |
+| --- | --- | --- | --- |
+| PyPI | `pypi` | `PYPI_API_TOKEN` | `mavis-track` on PyPI |
+| TestPyPI | `testpypi` | `TEST_PYPI_API_TOKEN` | `mavis-track` on TestPyPI |
+
+Create tokens on the matching index. Use an account-scoped token only for a
+first upload if the project does not exist, then replace it with a project-scoped
+token. A token scoped to `python-oephys` cannot upload `mavis-track`. Store token
+values only in GitHub Actions secrets; never commit them or include them in logs.
+
+The publishing action uses `__token__` and the configured secret. If the secret
+is absent, it falls back to Trusted Publishing, which requires a publisher
+configured on that index with owner `Jshulgach`, repository `mavis-track`, the
+matching workflow filename, and the environment above. The publishing jobs retain
+`id-token: write` for this fallback. See the
+[PyPA publishing action authentication documentation](https://github.com/pypa/gh-action-pypi-publish#usage).
+
+After validation, create a GitHub release tagged `v<version>` matching
+`pyproject.toml`; publishing that release triggers production upload. For a
+manual rerun, choose the same release tag in **Actions → Publish PyPI → Run
+workflow**. Use **Publish TestPyPI** for the rehearsal. The workflows build once
+with `uv build`, check metadata with Twine, and upload those artifacts only after
+CI succeeds. A normal push to `main` does not publish to either index.
+
+Already published filenames are skipped. To ship changed code or README content
+for an existing version, prepare a new version and matching release tag;
+rerunning an old release does not replace its files.
 
 ## Manual publication from Windows PowerShell
 
