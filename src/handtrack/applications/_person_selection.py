@@ -105,8 +105,9 @@ def detect_rtmpose_people(detector, frame, slot, *, stamp=None, box_cache=None):
     boxes = (detector.detect_boxes(reduced) if box_cache is None else
              box_cache.detect(detector, reduced, stamp))
 
-    from mavis_track._mediapipe import _landmarks
     from mediapipe.tasks.python.components.containers.landmark import NormalizedLandmark
+
+    from mavis_track._mediapipe import _landmarks
 
     views = []
     for box in boxes[:MAX_PEOPLE]:
@@ -134,8 +135,9 @@ def detect_rtmo_people(detector, frame, slot):
     """Convert one-stage RTMO boxes and landmarks to rig-lock candidates."""
     if frame is None:
         return []
-    from mavis_track._mediapipe import _landmarks
     from mediapipe.tasks.python.components.containers.landmark import NormalizedLandmark
+
+    from mavis_track._mediapipe import _landmarks
 
     height, width = frame.shape[:2]
     mask_width = min(640, width)
@@ -265,6 +267,43 @@ def rig_people(detections, sources, stamps, tracker, *, check_torso=False, arm_a
             return [], True
         groups.append((np.mean(centers, axis=0), views))
     return groups, False
+
+
+def supplement_body_views(locked, detections, sources, stamps, tracker):
+    """Recover missing shoulder views without changing a confirmed torso track."""
+    if len(locked) < 2:
+        return locked
+    support = np.sum([np.isfinite(view.points[:2]).all(axis=1) for view in locked.values()], axis=0)
+    if np.all(support >= 2):
+        return locked
+    expanded = locked.copy()
+    # A supplementary view cannot authorize a second one. Test all candidates
+    # in both images so a competing match never wins by detection order.
+    for slot, candidates in enumerate(detections):
+        if slot in locked or not candidates or stamps[slot] is None:
+            continue
+        times = [stamps[i] for i in locked] + [stamps[slot]]
+        if max(times) - min(times) > MAX_RECEIPT_SKEW:
+            continue
+        matches = {}
+        competing = set()
+        for other, anchor in locked.items():
+            pair = [views if i in (slot, other) else [] for i, views in enumerate(detections)]
+            groups, ambiguous = rig_people(pair, sources, stamps, tracker, check_torso=True, arm_assisted=True)
+            if ambiguous:
+                break
+            for _, views in groups:
+                candidate = views[slot]
+                if views[other] is anchor:
+                    matches[id(candidate)] = candidate
+                else:
+                    competing.add(id(candidate))
+        else:
+            if len(matches) == 1 and not competing.intersection(matches):
+                candidate = next(iter(matches.values()))
+                if np.any((support < 2) & np.isfinite(candidate.points[:2]).all(axis=1)):
+                    expanded[slot] = candidate
+    return expanded
 
 
 class PersonLock:

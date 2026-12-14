@@ -12,7 +12,6 @@ from mavis_track._capture import MAX_RECEIPT_SKEW
 
 from ._landmark_sources import BODY_BACKEND_LABELS, LandmarkObservation
 
-
 TORSO = (11, 12, 23, 24)
 # Conservative bounds in calibrated metres. Rows and columns follow TORSO.
 _TORSO_SPAN_M = np.array([
@@ -156,6 +155,44 @@ def reconstruct_regions(observations, sources, timestamps, tracker):
                 "m", max(times[source] for source in views), points, accepted, key,
                 camera_counts=np.isfinite(residuals).sum(axis=0)))
     return tuple(reconstructed)
+
+
+def recover_shoulders(reconstructed, locked, expanded, sources, stamps, tracker):
+    """Fill under-observed RTMO shoulders without refitting the locked body."""
+    body = next((obs for obs in reconstructed if obs.key == ("rtmo", "rig", "body")), None)
+    if body is None:
+        return reconstructed
+    support = np.sum([np.isfinite(view.points[:2]).all(axis=1) for view in locked.values()], axis=0)
+    missing = (support < 2) & ~body.valid[11:13]
+    if not missing.any():
+        return reconstructed
+
+    # Keep the original timestamps and camera counts for every other joint.
+    observations = []
+    for slot, view in expanded.items():
+        key = ("rtmo", sources[slot], "body")
+        xy = view.points[:2]
+        valid = missing & np.isfinite(xy).all(axis=1)
+        observations.append(LandmarkObservation(
+            key, "Shoulders", "body", "Image axes", "px", stamps[slot], xy, valid, key))
+    times = tuple(stamp if slot in expanded else None for slot, stamp in enumerate(stamps))
+    recovered = reconstruct_regions(observations, sources, times, tracker)
+    if not recovered:
+        return reconstructed
+
+    shoulders, = recovered
+    torso = body.points[list(TORSO)].copy()
+    torso[:2][shoulders.valid] = shoulders.points[shoulders.valid]
+    # A proposed shoulder must never invalidate an existing torso measurement.
+    if not np.array_equal(rtmpose_torso_inliers(torso), np.isfinite(torso).all(axis=1)):
+        return reconstructed
+    indices = np.asarray(TORSO[:2])[shoulders.valid]
+    result = replace(body, points=body.points.copy(), valid=body.valid.copy(),
+                     camera_counts=body.camera_counts.copy())
+    result.points[indices] = shoulders.points[shoulders.valid]
+    result.valid[indices] = True
+    result.camera_counts[indices] = shoulders.camera_counts[shoulders.valid]
+    return tuple(result if obs is body else obs for obs in reconstructed)
 
 
 def draw_calibrated_regions(canvas, view_rects, observations):
