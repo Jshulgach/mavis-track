@@ -206,15 +206,13 @@ def test_detection_error_releases_cameras_without_solving(monkeypatch,tmp_path):
     assert manager.stopped
 
 
-def test_calibration_window_routes_real_key_events_without_camera_hardware(monkeypatch):
+def test_calibration_window_routes_real_key_events_without_camera_hardware(app):
     from PyQt5.QtCore import QEvent, Qt
     from PyQt5.QtGui import QKeyEvent
-    from PyQt5.QtWidgets import QApplication
 
     from handtrack.applications._calibration_qt import CalibrationPreview
     manager=ExposureManager()
     controls=CalibrationControls(manager)
-    app=QApplication.instance() or QApplication([])
     window=CalibrationPreview(controls,'Calibration keyboard test')
     def key(code,text='',modifiers=Qt.NoModifier):
         app.sendEvent(window,QKeyEvent(QEvent.KeyPress,code,modifiers,text))
@@ -248,12 +246,9 @@ def test_calibration_window_routes_real_key_events_without_camera_hardware(monke
 
 @pytest.mark.parametrize("size", [(640, 360), (800, 600), (1280, 720)])
 @pytest.mark.parametrize("text_percent", [100, 180])
-def test_calibration_controls_scroll_without_collapsing_video(size, text_percent):
-    pytest.importorskip("PyQt5")
-    from PyQt5.QtWidgets import QApplication
-
+def test_calibration_controls_scroll_without_collapsing_video(size, text_percent, app):
     from handtrack.applications._calibration_qt import CalibrationPreview
-    app = QApplication.instance() or QApplication([])
+
     controls = CalibrationControls(ExposureManager())
     controls.capture_message = "Hold board still: " + "C0: 20 corners, P90 1/5 px, max 2/20 px | " * 4
     window = CalibrationPreview(controls, "Small screen calibration")

@@ -174,15 +174,11 @@ def test_shared_camera_directory_is_derived_from_the_current_mavis_root(tmp_path
     assert window.record_directory_edit.text() == str(tmp_path)
 
 
-def test_local_settings_keep_the_old_listener_when_a_port_is_busy(monkeypatch):
-    pytest.importorskip("PyQt5")
-    from PyQt5.QtWidgets import QApplication
-
+def test_local_settings_keep_the_old_listener_when_a_port_is_busy(monkeypatch, app):
     from handtrack.applications._capture_control_qt import LocalCaptureSettings
 
     monkeypatch.setenv("MAVIS_CAPTURE_CONTROL_PORT", "0")
     _control, window, _manager, _calls = setup_control()
-    app = QApplication.instance() or QApplication([])
     settings = LocalCaptureSettings(window)
     try:
         original = settings.listener

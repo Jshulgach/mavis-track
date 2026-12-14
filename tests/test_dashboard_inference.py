@@ -32,6 +32,26 @@ def wait_for(predicate, app=None, timeout=6):
     raise AssertionError("Inference did not reach the expected state")
 
 
+def close_dashboard(window):
+    """Finish this case on the GUI thread before the next case pumps Qt events."""
+    from PyQt5 import sip
+    from PyQt5.QtCore import QCoreApplication, QEvent
+
+    worker = window._dashboard_modes.worker
+    if worker is not None:
+        # Otherwise closeEvent can defer a retry until after mocks are restored.
+        worker.request_stop()
+        worker.join(timeout=6)
+        assert not worker.is_alive(), "Dashboard inference did not stop"
+    assert window.close(), "Dashboard unexpectedly deferred shutdown"
+    assert not window.landmark_panel.timer.isActive()
+    # close() alone hides the window. Do not leave its native children to
+    # cyclic GC, which can run on the next inference worker.
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.DeferredDelete)
+    assert sip.isdeleted(window)
+
+
 class Camera:
     def __init__(self, source):
         self.cam_index = source
@@ -124,7 +144,7 @@ def test_hands_only_dashboard_publishes_calibrated_pose_for_the_rig_bridge(
         window.is_running = False
         window._proc_thread = None
         window.tracker = None
-        window.close()
+        close_dashboard(window)
 
 
 def rig_publisher(*, selected=True, udp=True):
@@ -219,6 +239,7 @@ def test_dashboard_person_lock_pauses_calibrated_udp(backend, module_name, inter
     offsets = (0., -.3)
     window.tracker = camera_rig(manager.camera_indices, [matrix, matrix], offsets)
     window.tracker.cam_mgr = manager
+    window.tracker.cleanup = manager.stop_all
     sent, landmark_packets, angle_packets = [], [], []
     window.broadcaster = SimpleNamespace(send_rig_pose=lambda *args, **kwargs: sent.append((args, kwargs)))
     monkeypatch.setattr(window, "broadcast_landmarks", lambda hands, _: landmark_packets.append(hands) if hands else None)
@@ -333,9 +354,8 @@ def test_dashboard_person_lock_pauses_calibrated_udp(backend, module_name, inter
         assert any({"hands", "face"} <= view.keys() for view in packet_for_stamp().results)
         assert "Previewing Person 1 · stream paused" in window.status_label.text()
     finally:
-        controller.stop()
-        window.is_running = False
-        window.close()
+        close_dashboard(window)
+        assert manager.stopped
 
 
 def test_region_reconstruction_rejects_weak_matches_and_uses_physical_source_ids():
@@ -709,7 +729,7 @@ def test_3d_view_buttons_work_with_workspace_and_inference_off(backend, app):
         assert not window.view_3d_panel.isVisible()
     finally:
         window.tracker = None
-        window.close()
+        close_dashboard(window)
 
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
@@ -728,7 +748,7 @@ def test_wilor_device_selection_updates_runtime_options(backend, app):
         window.model_combo.setCurrentIndex(window.model_combo.findData("wilor"))
         assert combo.isEnabled() and combo.currentData() == "cuda"
     finally:
-        window.close()
+        close_dashboard(window)
 
 
 def test_auto_exposure_adjusts_dark_feed_and_waits_for_fresh_frames():
@@ -919,12 +939,9 @@ def test_dashboard_live_mode_switch_and_error_recovery(backend, app, models, mon
         assert controller.worker is not previous
     finally:
         models.gate.set()
-        controller.stop()
-        if controller.worker is not None:
-            controller.worker.join(6)
         window.tracker = None
         window.is_running = False
-        window.close()
+        close_dashboard(window)
         app.processEvents()
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
@@ -1031,7 +1048,7 @@ def test_three_camera_dashboard_fits_small_screens_and_text_zoom(backend, size, 
         assert window.width() == size[0] and window.height() == size[1]
         assert window.view_3d_panel.scene.width() >= 45 and window.view_3d_panel.scene.height() >= 45
     finally:
-        window.close()
+        close_dashboard(window)
         app.processEvents()
 
 @pytest.mark.parametrize("backend", ["webcam", "optitrack_cam_py"])
@@ -1055,7 +1072,7 @@ def test_move_to_smaller_monitor_clamps_window_to_desktop(backend, app, monkeypa
         assert window.width() <= 776 and window.height() <= 576
         assert window._display_screen is screen
     finally:
-        window.close()
+        close_dashboard(window)
         app.processEvents()
 
 
@@ -1093,7 +1110,7 @@ def test_webcam_calibration_notice_survives_inference_off_and_explains_2d_mode(a
     finally:
         window.tracker = None
         window.is_running = False
-        window.close()
+        close_dashboard(window)
         app.processEvents()
 
 @pytest.mark.parametrize("backend, module_name", [
@@ -1222,12 +1239,9 @@ def test_body_backend_uses_person_lock_and_calibrated_udp(backend, module_name, 
         cropped.clear()
         assert not replay_at(.26).reconstructed and len(sent) == 2
     finally:
-        if controller.worker:
-            controller.worker.request_stop()
-            controller.worker.join(timeout=6)
         window.is_running = False
         window.tracker = None
-        window.close()
+        close_dashboard(window)
     assert len(closed) == 1
 
 
