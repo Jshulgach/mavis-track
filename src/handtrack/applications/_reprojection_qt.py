@@ -9,7 +9,7 @@ from html import escape
 
 import cv2
 import numpy as np
-from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QApplication,
@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMainWindow,
     QMessageBox,
     QPushButton,
     QShortcut,
@@ -34,11 +33,11 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ._branding import brand_window
 from ._constrained_hand import estimate_hand
 from ._hand_recovery import short_bridges
 from ._offline_hands import reprocess
 from ._reprojection import Review, read_manifest
+from ._studio_qt import StudioWindow
 
 MINT, GOLD, PINK, WHITE = "#42e1c3", "#ffbd64", "#ff809a", "#eef4ff"
 CAM = ["#74bcff", "#bb99ff", "#55dbc9", "#f1ac69"]
@@ -56,20 +55,6 @@ def bone_color(d, j):
 
 
 PANEL, LINE, MUTED = "#121e30", "#2b4058", "#a7bcd4"
-STYLE = """
-QWidget { background:#0a1321; color:#dfedff; font:10pt 'Segoe UI'; }
-QLabel { background:transparent; }
-QPushButton, QComboBox { background:#182941; border:1px solid #324862;
-    border-radius:5px; padding:5px 10px; min-height:18px; }
-QPushButton:hover, QComboBox:hover { border-color:#67b6e8; }
-QPushButton:checked, QPushButton#play { background:#46d7bc; color:#071d25; font-weight:600; }
-QPushButton:disabled { color:#6a7b91; }
-QComboBox QAbstractItemView { selection-background-color:#285779; }
-QSplitter::handle { background:#17253a; }
-QCheckBox { spacing:5px; }
-QCheckBox::indicator { width:13px; height:13px; }
-QToolTip { background:#20344b; color:white; }
-"""
 
 
 def pen(p, color, width=1.0, dashed=False):
@@ -458,17 +443,20 @@ class Decoder:
                 cap.release()
 
 
-class ReprojectionWindow(QMainWindow):
+class ReprojectionWindow(StudioWindow):
+    """One Studio surface, either a dashboard's central widget or a playback-first host."""
+
     def __init__(self, path, parent=None):
-        super().__init__(parent, Qt.Window)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        brand_window(self, "Studio · Playback")
-        self.live_window = parent
+        takes = read_manifest(path)
+        try:
+            initial = Review(*takes[0])
+        except (cv2.error, np.linalg.LinAlgError) as exc:
+            raise ValueError(str(exc)) from exc
+        super().__init__(parent)
         self.job = None
         self.stop_job = threading.Event()
         self.progress = [0]
         self.compare = None
-        self.setStyleSheet(STYLE)
         self.data = self.decoder = self.pending = None
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="review-video")
         self.alternative = None
@@ -478,16 +466,9 @@ class ReprojectionWindow(QMainWindow):
         self.cam_status = [""] * 4
         self.playing = False
         self.large = None
-        self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
-        from ._display import fit_window_to_screen
-
-        fit_window_to_screen(self, (1460, 905))
-        root = QWidget()
-        self.setCentralWidget(root)
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(15, 11, 15, 13)
-        layout.setSpacing(8)
+        root = self.page
+        layout = self.content
 
         def bar(parent):
             row = QHBoxLayout()
@@ -508,16 +489,7 @@ class ReprojectionWindow(QMainWindow):
             row.addWidget(b)
             return b
 
-        header = bar(layout)
-        title = QLabel("MaViS")
-        title.setStyleSheet("color:#f2f7ff;font:bold 15pt 'Segoe UI'")
-        header.addWidget(title)
-        self.live = button(header, "Live", self.show_live)
-        self.active = QLabel("  Playback  ")
-        self.active.setStyleSheet(
-            "font-weight:600;background:#193d42;color:#5ee1cd;padding:7px;border-radius:5px;"
-        )
-        header.addWidget(self.active)
+        header = self.header
         self.model = check(header, "Hand model", False)
         self.model.setToolTip(
             "Use unsmoothed 3D anchors and fit missing landmarks to camera observations, segment lengths and bend limits. M jumps to the next estimate."
@@ -646,22 +618,18 @@ class ReprojectionWindow(QMainWindow):
             ("R", self.next_recovery),
             ("M", self.next_estimate),
         ]:
-            QShortcut(key, self, activated=fn)
-        self.takes = read_manifest(path)
-        self.take.addItems([str(t["name"]) for _, t in self.takes])
+            QShortcut(key, root, activated=fn, context=Qt.WidgetWithChildrenShortcut)
         self.take.currentIndexChanged.connect(self.choose)
-        self.choose(0)
-        if self.data is None:
-            self.pool.shutdown(wait=False)
-            raise ValueError("Could not open the initial recording")
+        self.load_bundle(takes, initial)
+        self.attach()
+
+    def playback_shown(self):
         self.timer.start(10)
 
     def choose(self, n):
         try:
             d = Review(*self.takes[n])
         except (ValueError, KeyError, TypeError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
-            if self.data is None:
-                raise ValueError(str(exc)) from exc
             QMessageBox.warning(self, "Could not load take", str(exc))
             self.take.blockSignals(True)
             self.take.setCurrentIndex(getattr(self, "current", -1))
@@ -680,19 +648,6 @@ class ReprojectionWindow(QMainWindow):
         )
         self.activate(d, self.i if matched else None)
 
-    def show_live(self):
-        self.pause()
-        if self.live_window is None:
-            from unity_hand_tracking.webcam.mocap_handracker_gui import (
-                StereoHandTrackerGUI,
-            )
-
-            self.live_window = StereoHandTrackerGUI()
-            self.live_window._playback = self
-        self.live_window.showNormal()
-        self.live_window.raise_()
-        self.live_window.activateWindow()
-
     def open_file(self):
         path = pick_file(self)
         if not path:
@@ -703,6 +658,9 @@ class ReprojectionWindow(QMainWindow):
         except (ValueError, KeyError, TypeError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
             QMessageBox.warning(self, "Could not open recording", str(exc))
             return
+        self.load_bundle(takes, d)
+
+    def load_bundle(self, takes, d):
         self.takes = takes
         self.take.blockSignals(True)
         self.take.clear()
@@ -1301,15 +1259,11 @@ class ReprojectionWindow(QMainWindow):
             f"<span style='color:{PINK}'>{len(d.events)} differences over 100 mm</span>"
         )
 
-    def closeEvent(self, event):
+    def release_playback(self):
         self.stop_job.set()
-        if getattr(self.live_window, "_playback", None) is self:
-            self.live_window._playback = None
-        self.timer.stop()
         if self.decoder is not None:
             self.pool.submit(self.decoder.close)
         self.pool.shutdown(wait=False)
-        super().closeEvent(event)
 
 
 def pick_file(parent):
@@ -1322,24 +1276,23 @@ def pick_file(parent):
 
 
 def open_review(parent):
-    existing = getattr(parent, "_playback", None)
+    existing = parent if isinstance(parent, StudioWindow) else getattr(parent, "_playback", None)
     if existing is not None:
-        existing.showNormal()
-        existing.raise_()
-        existing.activateWindow()
+        existing.show_playback()
         return
     path = pick_file(parent)
     if path:
         try:
-            window = ReprojectionWindow(path, parent)
-            parent._playback = window
-            window.show()
+            ReprojectionWindow(path, parent)
         except (ValueError, OSError, KeyError, TypeError, cv2.error, np.linalg.LinAlgError) as exc:
             QMessageBox.warning(parent, "Playback", str(exc))
 
 
 def launch(path):
     app = QApplication.instance() or QApplication([])
+    from ._dashboard_qt import apply_dashboard_palette
+
+    apply_dashboard_palette(app)
     window = ReprojectionWindow(path)
     window.show()
     return app.exec_()

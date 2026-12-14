@@ -22,7 +22,7 @@ for compatibility. Use `mavis-track COMMAND --help` for all options.
 | `control` | Check, start, and stop a local MAVIS video recording |
 | `replay` | Draw recorded hands/body using saved timestamps |
 | `sync-report SESSION` | Audit recorded video and [align it to C3D](vicon-sync.md#produce-an-alignment-report) |
-| `sync-replay SESSION --vicon TRIAL.c3d` | [Review aligned video and C3D](vicon-sync.md#review-separately-from-capture) |
+| `sync-replay SESSION --vicon TRIAL.c3d` | [Review aligned video and C3D](vicon-sync.md#review-in-mavis-studio) |
 | `export` | Hand/body CSV landmarks, angles, presence and quality metadata |
 | `doctor --backend webcam` | Required and optional runtime dependency checks |
 | `inspect-calibration --backend webcam` | Inspect saved calibration |

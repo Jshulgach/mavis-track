@@ -266,6 +266,8 @@ class MediaPipeTrackerGUI(QMainWindow):
             event.ignore()
         else:
             self.timer.stop()
+            if getattr(self, "_playback", None) is not None:
+                self._playback.shutdown()
             event.accept()
 
 

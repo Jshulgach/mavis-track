@@ -139,6 +139,129 @@ def test_studio_switches_takes_and_keeps_frames_together(tmp_path, monkeypatch):
         app.processEvents()
 
 
+@pytest.mark.parametrize("start_live", [True, False])
+def test_studio_uses_one_window_and_preserves_both_modes(tmp_path, monkeypatch, start_live):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QApplication
+
+    from handtrack.applications import _reprojection_qt as ui
+    from unity_hand_tracking.webcam.mocap_handracker_gui import StereoHandTrackerGUI
+
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "demo.mavis.json"
+    path.write_text(json.dumps({"takes": [review_files(tmp_path)]}))
+    monkeypatch.setattr(ui.Decoder, "read", lambda self, i: [None] * 4)
+    monkeypatch.setattr(StereoHandTrackerGUI, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(ui, "pick_file", lambda parent: str(path))
+    host = StereoHandTrackerGUI() if start_live else ui.ReprojectionWindow(path)
+    host.show()
+    try:
+        if start_live:
+            live = host
+            live.control_panel.tabs.cornerWidget().click()
+            player = live._playback
+        else:
+            player = host
+            assert player.live_window is None
+            player.live.click()
+            live = player.live_window
+            live.control_panel.tabs.cornerWidget().click()
+        app.processEvents()
+        assert live.window() is player.window() is host
+        assert player.page.isVisible() and not live.control_panel.isVisible()
+        player.seek(2)
+        for _ in range(100):
+            QTest.qWait(10)
+            if player.loaded == 2:
+                break
+        assert player.i == 2
+        player.diagnostics.click()
+        player.toggle()
+        player.live.click()
+        assert not player.playing and not player.timer.isActive()
+        assert live.control_panel.isVisible() and not player.page.isVisible()
+        live.control_panel.tabs.setCurrentIndex(1)
+        with monkeypatch.context() as patch:
+            patch.setattr(type(live.recording), "busy", property(lambda self: True))
+            patch.setattr(ui, "pick_file", lambda parent: pytest.fail("Recording was already open"))
+            live.control_panel.tabs.cornerWidget().click()
+            assert player.capture_status.isVisible() and "Recording" in player.capture_status.text()
+            assert player.timer.isActive() and player.i == 2 and player.diagnostics.isChecked()
+        app.setActiveWindow(host)
+        player.page.setFocus()
+        QTest.keyClick(player.page, Qt.Key_Escape)
+        assert host.isVisible() and live.control_panel.isVisible()
+        assert live.control_panel.tabs.currentIndex() == 1
+        live.control_panel.tabs.cornerWidget().click()
+        with monkeypatch.context() as patch:
+            patch.setattr(live.recording, "finish_before", lambda *args, **kwargs: True)
+            assert not host.close()
+            assert not player.closed and player.timer.isActive()
+        assert host.close() and player.closed and player.stop_job.is_set()
+    finally:
+        if host.isVisible():
+            host.close()
+        app.processEvents()
+
+
+def test_replay_cli_landmarks_share_studio(tmp_path, monkeypatch):
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QApplication
+
+    from handtrack.applications import _replay
+    from handtrack.applications._landmark_replay_qt import LandmarkWindow
+    from unity_hand_tracking.webcam.mocap_handracker_gui import StereoHandTrackerGUI
+
+    app = QApplication.instance() or QApplication([])
+    np.savez(tmp_path / "landmarks.npz", landmarks=np.full((3, 21, 3), 0.5))
+    monkeypatch.setattr(StereoHandTrackerGUI, "start_udp_broadcast", lambda self: None)
+
+    def run():
+        (host,) = [w for w in app.topLevelWidgets() if isinstance(w, LandmarkWindow) and w.isVisible()]
+        try:
+            for _ in range(100):
+                QTest.qWait(10)
+                if not host.timer.isActive():
+                    break
+            assert host.index == 3 and host.preview.pixmap() is not None
+            host.play.click()
+            assert host.timer.isActive()
+            host.live.click()
+            assert host.live_window.window() is host and not host.timer.isActive()
+            host.live_window.control_panel.tabs.cornerWidget().click()
+            assert host.page.isVisible() and not host.timer.isActive()
+        finally:
+            host.close()
+        return 0
+
+    monkeypatch.setattr(app, "exec_", run)
+    assert _replay.main([str(tmp_path), "--fps", "50"]) == 0
+
+
+def test_failed_playback_leaves_live_widget_in_place(tmp_path, monkeypatch):
+    from PyQt5.QtWidgets import QApplication, QMainWindow, QWidget
+
+    from handtrack.applications import _reprojection_qt as ui
+
+    app = QApplication.instance() or QApplication([])
+    host = QMainWindow()
+    live = QWidget()
+    host.setCentralWidget(live)
+    path = tmp_path / "broken.mavis.json"
+    path.write_text(json.dumps({"takes": [{"name": "missing data"}]}))
+    warnings = []
+    monkeypatch.setattr(ui, "pick_file", lambda parent: str(path))
+    monkeypatch.setattr(ui.QMessageBox, "warning", lambda *args: warnings.append(args))
+    try:
+        ui.open_review(host)
+        assert warnings and host.centralWidget() is live
+        assert not host.findChildren(ui.ReprojectionWindow)
+    finally:
+        host.close()
+        app.processEvents()
+
+
 def test_match_camera_ids_missing_ambiguous_and_host_time():
     from handtrack.applications._playback import camera_index
 

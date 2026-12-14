@@ -157,8 +157,10 @@ class StereoHandTrackerGUI(QMainWindow):
     """Main window with multi-camera display and control panel."""
 
     def __init__(self, *, model="mediapipe", mode="hands", wilor_root=None,
-                 wilor_device="auto", wilor_fast=False, wilor_batch_size=2):
-        super().__init__()
+                 wilor_device="auto", wilor_fast=False, wilor_batch_size=2, studio_parent=None):
+        super().__init__(studio_parent)
+        if studio_parent is not None:
+            self.setWindowFlags(Qt.Widget)
         self.inference_model = model
         self.tracking_mode = mode
         self._wilor_options = dict(root=wilor_root, device=wilor_device,
@@ -281,14 +283,16 @@ class StereoHandTrackerGUI(QMainWindow):
         self.splitter.setSizes([850, 0, 360])
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(2, 0)
-        fit_window_to_screen(self)
+        if self.isWindow():
+            fit_window_to_screen(self)
 
     def showEvent(self, event):
         super().showEvent(event)
         if not self._initial_geometry_applied:
             self._initial_geometry_applied = True
-            self._fit_to_screen()
-            handle = self.windowHandle()
+            if self.isWindow():
+                self._fit_to_screen()
+            handle = self.window().windowHandle()
             if handle is not None:
                 handle.screenChanged.connect(self._on_display_screen_changed)
                 self._on_display_screen_changed(handle.screen())
@@ -307,9 +311,9 @@ class StereoHandTrackerGUI(QMainWindow):
         if screen is not None:
             screen.logicalDotsPerInchChanged.connect(self._queue_display_refresh)
             available = screen.availableGeometry().adjusted(12, 12, -12, -12)
-            frame = self.frameGeometry()
+            frame = self.window().frameGeometry()
             if frame.width() > available.width() or frame.height() > available.height():
-                fit_window_to_screen(self, preferred=(self.width(), self.height()))
+                fit_window_to_screen(self.window(), preferred=(self.width(), self.height()))
         self._queue_display_refresh()
 
     def _queue_display_refresh(self, *args):
@@ -367,7 +371,8 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def _fit_window_to_camera_grid(self, frame_w, frame_h, cols):
         self.video_widget.set_image_aspect(frame_w / max(frame_h, 1))
-        fit_window_to_screen(self)
+        if self.isWindow():
+            fit_window_to_screen(self)
 
     def create_control_panel(self):
         """Create the right-side control panel."""
@@ -1546,7 +1551,7 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
-            self.close()
+            self.window().close()
 
     # ------------------------------------------------------------------ #
     # 3D Visualization
@@ -1776,19 +1781,21 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def closeEvent(self, event):
         """Handle window close."""
-        if self.recording.finish_before(self.close, closing=True):
+        if self.recording.finish_before(self.window().close, closing=True):
             event.ignore()
             return
         if self._dashboard_modes.closing():
             self.stop_tracking()
             self.status_label.setText("Waiting for inference model cleanup…")
             event.ignore()
-            QTimer.singleShot(100, self.close)
+            QTimer.singleShot(100, self.window().close)
             return
         self.stop_tracking()
         self.stop_udp_broadcast()
         self.recording.close_controls()
         self.landmark_panel.timer.stop()
+        if getattr(self, "_playback", None) is not None:
+            self._playback.shutdown()
         event.accept()
 
 

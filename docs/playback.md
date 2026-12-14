@@ -2,8 +2,11 @@
 
 Choose **Playback…** beside Live and Settings, or in single-camera Studio.
 Open a camera recording's `manifest.json` or a trusted local `.mavis.json`
-review bundle. The player opens in its own window. A running acquisition
-continues separately. Double-click a preview in Live or Playback to
+review bundle. **Live** and **Playback** share the same window. Switching
+to Live pauses playback. Select **Playback** again to return to the same
+frame and view, or use **Open…** to change recordings. Active cameras
+and recordings continue during playback. The indicator beside **Live**
+shows the capture state. Double-click a preview in Live or Playback to
 expand it, then double-click again to restore the grid.
 
 ```shell
@@ -15,9 +18,17 @@ The older `--reprojection` spelling also works. Playback reads the original
 videos. Keep their drive connected. The CLI opens Playback without starting
 a camera or sending a live stream.
 
+With the GUI extra installed, `mavis-track replay SESSION` opens recorded
+landmarks in the same Studio layout. The player stays open at the end so you
+can replay it or select **Live**. For [Vicon review](vicon-sync.md#review-in-mavis-studio),
+use `mavis-track sync-replay SESSION --vicon TRIAL.c3d`. Both commands
+support `--no-display` for batch validation. Base installations without Qt
+retain the OpenCV preview for landmark sessions.
+
 ## Review movement
 
 - Press Space to play or pause, use the arrow keys to step, or drag the timeline.
+  Escape returns to Live if it is already loaded. Otherwise it pauses playback.
   **Replay ±1 s** plays the two seconds around the current instant once.
 - In 3D, drag to orbit, right-drag to pan and scroll to zoom. Double-click to reset.
   **Focus** follows the palm in hand recordings. Turn it off and enable
