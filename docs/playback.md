@@ -23,7 +23,8 @@ a camera or sending a live stream.
   **Focus** follows the palm in hand recordings. Turn it off and enable
   **Diagnostics** to see the calibrated cameras.
 - In hand bundles, finger colors match across cameras and 3D. **Hand zoom**
-  holds the last crop during tracking loss. Missing points stay missing.
+  holds the last crop for up to 250 ms during tracking loss, then widens
+  to show the camera frame.
   The player initially seeks to the first frame with the most tracked joints.
   Scrub to the far left for the beginning of the recording.
 - Green on the timeline means the selected point has a 3D measurement.
@@ -31,6 +32,36 @@ a camera or sending a live stream.
   Hand events cover the five fingertips. They can overlap. Use N and P to
   step through events. [Shoulder comparisons](rtmo.md#inspect-camera-reprojection)
   use a separate difference criterion.
+
+## Recover hand occlusions
+
+Open a hand bundle with a known side and two or more calibrated cameras.
+Select **Diagnostics → Reprocess… → Recover occlusions**. Playback retries
+missing camera detections in moving crops, including quarter turns. It
+uses nearby poses from the same subject to position the crop. The search
+stops beyond two seconds from a pose with at least ten measured points.
+This process is offline and can use future frames.
+
+New 3D points must pass the original multiview reprojection limit. Each of
+at least two contributing views must support six or more hand landmarks.
+For a two-view fit, an additional detection more than three times the pixel
+limit away blocks recovery. Segment lengths are checked against medians
+from the recording. The point must also agree with an adjacent frame.
+These checks reduce false matches but cannot establish anatomical accuracy.
+Original raw 3D measurements are preserved. Filtering runs again on the
+expanded set of observations.
+
+Blue sections on the diagnostics timeline show recovered measurements for
+the selected landmark. **Next recovery** or **R** jumps to the middle of
+the next such section. Switching between hand takes with the same camera
+files, indices and frame IDs keeps the current frame and viewpoint.
+
+**Bridge ≤100 ms** is optional and off by default. For slow, brief gaps
+bounded by the same subject's measurements no more than 100 ms apart,
+Playback can interpolate the displayed positions. Dashed gold segments
+and hollow points mark those estimates. They do not change the 3D data,
+coverage, gap counts, fit errors or measurements. The option remains
+active if you hide Diagnostics. Unbounded gaps stay blank.
 
 ## Raw recordings and offline comparison
 
@@ -93,6 +124,7 @@ archive uses J MediaPipe landmarks per frame. Use 21 for `hand`, 33 for
 | `xyz`, `baseline`, `filtered` | N×J×3 | Raw, comparison and displayed poses in rig metres |
 | `pixels`, `used` | N×C×J×2, N×C×J | Distorted pixels and boolean fit membership |
 | `handedness_score` (optional) | N×C | Detector hand label score |
+| `reacquired` (hand, optional) | N×21 | Boolean mask of additional multiview measurements. Supply the original filtered pose in `baseline` for comparison. |
 | `recovered`, `extra` (shoulders only) | N×33, N×C | Boolean recovered measurements and supplementary cameras |
 
 Use NaN for missing points and the same camera order throughout.

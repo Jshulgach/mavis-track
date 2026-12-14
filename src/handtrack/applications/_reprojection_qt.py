@@ -35,12 +35,14 @@ from PyQt5.QtWidgets import (
 )
 
 from ._branding import brand_window
+from ._hand_recovery import short_bridges
 from ._offline_hands import reprocess
 from ._reprojection import Review, read_manifest
 
 MINT, GOLD, PINK, WHITE = "#42e1c3", "#ffbd64", "#ff809a", "#eef4ff"
 CAM = ["#74bcff", "#bb99ff", "#55dbc9", "#f1ac69"]
 FINGERS = ("#ffb36b", "#55e3cc", "#74baff", "#bb9cff", "#ff82ab")
+ESTIMATE = "#ffcf67"
 
 
 def bone_color(d, j):
@@ -143,7 +145,7 @@ class Rig(QWidget):
         if follow:
             center = rot @ v.target
             if d.mode == "hand":
-                anchor = d.filtered[i, [0, 5, 9, 13, 17]]
+                anchor = v.display_pose()[[0, 5, 9, 13, 17]]
                 valid = np.isfinite(anchor).all(1)
                 if valid.any():
                     center = rot @ np.mean(anchor[valid], axis=0)
@@ -187,19 +189,24 @@ class Rig(QWidget):
                 dist = np.linalg.norm((point if np.isfinite(point).all() else v.target) - eye)
                 active = d.used[i, c, j]
                 line(eye, eye + ray * (dist + 0.08), color, 2.1 if active else 1, not active)
-        for pose, col, width in [(d.baseline[i], PINK, 2.0), (d.filtered[i], MINT, 3.0)]:
+        estimated = v.estimated()
+        for pose, col, width in [(d.baseline[i], PINK, 2.0), (v.display_pose(), MINT, 3.0)]:
             if col == PINK and not (diagnostic and v.ghost.isChecked()):
                 continue
             for a, b in d.edges:
+                bridge = col == MINT and (estimated[a] or estimated[b])
                 line(
                     pose[a],
                     pose[b],
-                    bone_color(d, b) if col == MINT else col,
+                    ESTIMATE if bridge else bone_color(d, b) if col == MINT else col,
                     width + (0.7 if follow else 0),
-                    col == PINK,
+                    col == PINK or bridge,
                 )
             for k in d.nodes:
                 if np.isfinite(pose[k]).all():
+                    if col == MINT and estimated[k]:
+                        dot(p, at(pose[k]), ESTIMATE, 4, False)
+                        continue
                     dot(
                         p,
                         at(pose[k]),
@@ -227,7 +234,15 @@ class Rig(QWidget):
                         )
         title = "CALIBRATED RIG" if diagnostic else d.side.upper() if d.mode == "hand" else d.mode.upper()
         text(p, 13, 22, f"3D   /   {title}", MUTED)
-        if not d.visible[i].any():
+        if estimated.any():
+            text(
+                p,
+                13,
+                42,
+                f"{d.visible[i].sum()} measured  ·  {estimated.sum()} interpolated (dashed)",
+                ESTIMATE,
+            )
+        elif not d.visible[i].any():
             text(p, max(12, w / 2 - 85), h / 2, "No 3D measurements", MUTED)
         else:
             text(p, w - 108, 22, f"{d.visible[i].sum()} / {len(d.visible[i])} points", MINT)
@@ -290,16 +305,24 @@ class Camera(QWidget):
                 return QPointF(*(x * scale + off))
 
             if v.overlay.isChecked():
-                pose = d.project(c, d.filtered[i])
+                pose = d.project(c, v.display_pose())
+                estimated = v.estimated()
                 pen(p, MINT, 1.8)
                 for a, b in d.edges:
                     if np.isfinite(pose[[a, b]]).all():
-                        pen(p, bone_color(d, b), 2.1)
+                        bridge = estimated[a] or estimated[b]
+                        pen(p, ESTIMATE if bridge else bone_color(d, b), 2.1, bridge)
                         p.drawLine(pt(pose[a]), pt(pose[b]))
                 if d.mode == "hand":
                     for k in d.nodes:
                         if np.isfinite(pose[k]).all():
-                            dot(p, pt(pose[k]), bone_color(d, k), 2.0)
+                            dot(
+                                p,
+                                pt(pose[k]),
+                                ESTIMATE if estimated[k] else bone_color(d, k),
+                                2.0,
+                                not estimated[k],
+                            )
             if v.overlay.isChecked() and detailed:
                 if np.isfinite(obs).all():
                     if np.isfinite(raw).all():
@@ -347,6 +370,13 @@ class Timeline(QWidget):
         scale = w / max(1, len(d.sdk) - 1)
         for a, b in self.v.runs:
             p.fillRect(int(10 + a * scale), 28, max(1, int((b - a) * scale)), 5, QColor("#347672"))
+        if d.mode == "hand":
+            if self.v.diagnostics.isChecked():
+                for a, b in self.v.retry_runs:
+                    p.fillRect(int(10 + a * scale), 28, max(1, int((b - a) * scale)), 5, QColor("#76beff"))
+            if self.v.bridge.isChecked():
+                for a, b in self.v.bridge_runs:
+                    p.fillRect(int(10 + a * scale), 34, max(1, int((b - a) * scale)), 3, QColor(ESTIMATE))
         for k, j in d.events if self.v.diagnostics.isChecked() else ():
             x = int(10 + k * scale)
             p.fillRect(x, 5, 2, 24, QColor(PINK))
@@ -507,6 +537,11 @@ class ReprojectionWindow(QMainWindow):
         self.event.activated.connect(self.jump)
         analysis.addWidget(self.event)
         analysis.addStretch()
+        self.bridge = check(analysis, "Bridge ≤100 ms", False)
+        self.bridge.setToolTip(
+            "Show short interpolated gaps as dashed gold segments. Excluded from measurements."
+        )
+        self.bridge.toggled.connect(self.update_info)
         self.variant = QComboBox()
         self.variant.addItems(["Original", "Reprocessed"])
         self.variant.activated.connect(self.switch_result)
@@ -574,6 +609,8 @@ class ReprojectionWindow(QMainWindow):
         row.addStretch()
         self.prev_btn = button(row, "Previous event", lambda: self.event_step(-1))
         self.next_btn = button(row, "Next event", lambda: self.event_step(1))
+        self.recovered_btn = button(row, "Next recovery", self.next_recovery)
+        self.recovered_btn.setToolTip("Jump to the next stretch recovered from multiple cameras (R)")
         button(row, "Replay ±1 s", self.loop)
         self.diagnostic_controls = (
             self.analysis_bar,
@@ -590,6 +627,7 @@ class ReprojectionWindow(QMainWindow):
             ("Right", lambda: self.seek(self.i + 1)),
             ("N", lambda: self.event_step(1)),
             ("P", lambda: self.event_step(-1)),
+            ("R", self.next_recovery),
         ]:
             QShortcut(key, self, activated=fn)
         self.takes = read_manifest(path)
@@ -615,7 +653,15 @@ class ReprojectionWindow(QMainWindow):
         self.current = n
         self.original = d
         self.compare = None
-        self.activate(d)
+        previous = self.data
+        matched = (
+            previous is not None
+            and d.mode == previous.mode == "hand"
+            and d.videos == previous.videos
+            and np.array_equal(d.sdk, previous.sdk)
+            and np.array_equal(d.index, previous.index)
+        )
+        self.activate(d, self.i if matched else None)
 
     def show_live(self):
         self.pause()
@@ -657,6 +703,7 @@ class ReprojectionWindow(QMainWindow):
         for widget in self.diagnostic_controls:
             widget.setVisible(enabled)
         self.event.setVisible(enabled and bool(d.events))
+        self.bridge.setVisible(enabled and d.mode == "hand")
         self.prev_btn.setVisible(enabled and bool(d.events))
         self.next_btn.setVisible(enabled and bool(d.events))
         self.variant.setVisible(enabled and self.compare is not None)
@@ -673,7 +720,9 @@ class ReprojectionWindow(QMainWindow):
 
     def activate(self, d, at=None):
         self.pause()
+        preserve = at is not None and self.data is not None and d.mode == self.data.mode == "hand"
         self.data = d
+        self.bridges = short_bridges(d) if d.mode == "hand" else None
         if self.decoder is not None:
             self.pool.submit(self.decoder.close)
         self.decoder = Decoder(d)
@@ -695,13 +744,21 @@ class ReprojectionWindow(QMainWindow):
         self.right.setVisible(d.mode != "video")
         self.crop.setVisible(d.mode != "video")
         self.crop.setText("Hand zoom" if d.mode == "hand" else "Zoom to point")
-        self.crop.setChecked(d.mode == "hand")
+        if not preserve:
+            self.crop.setChecked(d.mode == "hand")
         if d.mode == "hand":
             self.crop_centers = self.hand_framing(d)
         self.overlay.setVisible(d.mode != "video")
-        self.focus.setChecked(d.mode in ("hand", "face"))
+        if not preserve:
+            self.focus.setChecked(d.mode in ("hand", "face"))
         same_hand = d is self.compare and self.original.mode == "hand" and self.original.side == d.side
-        self.ghost.setText("Original" if same_hand else "Baseline" if d.mode == "shoulders" else "Raw pose")
+        self.ghost.setText(
+            "Original"
+            if same_hand or d.reacquired.any()
+            else "Baseline"
+            if d.mode == "shoulders"
+            else "Raw pose"
+        )
         self.ghost.setChecked(d.mode == "shoulders" or same_hand)
         self.rays.setChecked(d.mode != "hand")
         self.variant.setCurrentIndex(int(d is self.compare))
@@ -729,7 +786,8 @@ class ReprojectionWindow(QMainWindow):
         self.joint.clear()
         self.joint.addItems(d.labels)
         self.joint.blockSignals(False)
-        self.rig.reset()
+        if not preserve:
+            self.rig.reset()
         self.timeline.setToolTip(
             "Drag to scrub. Green shows selected joint coverage. Pink marks differences over 100 mm."
             if d.mode == "shoulders"
@@ -739,6 +797,8 @@ class ReprojectionWindow(QMainWindow):
             self.jump(0)
         else:
             idx = 8 if d.mode == "hand" else 1 if d.mode == "face" else 0
+            if preserve:
+                idx = self.j
             self.joint.setCurrentIndex(idx)
             self.select_joint(idx)
             if at is None and d.mode == "hand":
@@ -764,8 +824,20 @@ class ReprojectionWindow(QMainWindow):
                     np.where(np.isfinite(xy).all(1), np.arange(len(xy)), valid[0])
                 )
                 xy = xy[indices]
+                xy[np.abs(d.times - d.times[indices]) > 0.25] = np.nan
             centers.append(xy)
         return centers
+
+    def estimated(self):
+        if self.bridges is not None and self.bridge.isChecked():
+            return np.isfinite(self.bridges[self.i]).all(1)
+        return np.zeros(len(self.data.visible[self.i]), bool)
+
+    def display_pose(self):
+        pose = self.data.filtered[self.i]
+        if self.bridges is None or not self.bridge.isChecked():
+            return pose
+        return np.where(self.estimated()[:, None], self.bridges[self.i], pose)
 
     def select_joint(self, n):
         if self.data is None or n < 0:
@@ -773,7 +845,18 @@ class ReprojectionWindow(QMainWindow):
         self.j = self.data.joints[n]
         present = self.data.visible[:, self.j]
         self.runs = np.flatnonzero(np.diff(np.r_[False, present, False])).reshape(-1, 2)
+        if self.data.mode == "hand":
+            recovered = self.data.reacquired[:, self.j]
+            interpolated = np.isfinite(self.bridges[:, self.j, 0])
+            self.retry_runs = np.flatnonzero(np.diff(np.r_[False, recovered, False])).reshape(-1, 2)
+            self.bridge_runs = np.flatnonzero(np.diff(np.r_[False, interpolated, False])).reshape(-1, 2)
         self.update_info()
+
+    def next_recovery(self):
+        if self.data.mode == "hand" and len(self.retry_runs):
+            pos = np.searchsorted(self.retry_runs[:, 0], self.want, side="right")
+            a, b = self.retry_runs[pos % len(self.retry_runs)]
+            self.seek((a + b - 1) // 2)
 
     def jump(self, n):
         if self.data.events:
@@ -896,6 +979,8 @@ class ReprojectionWindow(QMainWindow):
         model = QComboBox()
         if d.mode == "hand":
             model.addItem("Saved detections")
+            if d.side.lower().startswith(("left", "right")):
+                model.addItem("Recover occlusions")
         if d.ir_regions is not None:
             model.addItem("MediaPipe · IR crop")
         model.addItems(["MediaPipe", "WiLoR"])
@@ -910,12 +995,6 @@ class ReprojectionWindow(QMainWindow):
         conf.setValue(0.5)
         form.addRow("Detection confidence", conf)
 
-        def settings():
-            for control in (side, conf):
-                control.setEnabled(model.currentText() != "Saved detections")
-
-        model.currentIndexChanged.connect(settings)
-        settings()
         fit = QDoubleSpinBox()
         fit.setRange(0.25, 100.0)
         fit.setValue(d.threshold)
@@ -938,6 +1017,28 @@ class ReprojectionWindow(QMainWindow):
         hint.setWordWrap(True)
         hint.setMinimumWidth(345)
         form.addRow(hint)
+        standard_hint = hint.text()
+
+        def settings():
+            recovery = model.currentText() == "Recover occlusions"
+            saved = model.currentText() == "Saved detections"
+            side.setEnabled(not (saved or recovery))
+            conf.setEnabled(not saved)
+            fit.setEnabled(not recovery)
+            tau.setEnabled(not recovery)
+            if recovery:
+                side.setCurrentIndex(int(d.side.lower().startswith("left")))
+                fit.setValue(d.threshold)
+                tau.setValue(round(d.smooth_ms))
+                conf.setValue(0.35)
+            hint.setText(
+                "Retry missing views with moving crops. Only add points supported by two or more cameras. Keeps the original raw measurements and fit settings. This may take several minutes."
+                if recovery
+                else standard_hint
+            )
+
+        model.currentIndexChanged.connect(settings)
+        settings()
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
@@ -1027,6 +1128,10 @@ class ReprojectionWindow(QMainWindow):
         msg = "No 3D measurement" if not d.visible[i, j] else f"Contributing views &nbsp; {d.pair(i, j)}"
         detail = []
         if d.mode == "hand":
+            if d.reacquired[i, j]:
+                msg += " · Recovered"
+            if self.estimated()[j]:
+                msg = "Interpolated · no 3D measurement"
             scores = d.scores[i]
             if np.isfinite(scores).any():
                 detail.append(f"Median hand label score {np.nanmedian(scores):.2f}")
@@ -1053,12 +1158,22 @@ class ReprojectionWindow(QMainWindow):
             + " &nbsp; · &nbsp; ".join(detail)
             + f"<br>{escape(d.detector)} &nbsp; · &nbsp; {d.threshold:g} px limit &nbsp; · &nbsp; {d.smooth_ms:g} ms smoothing"
         )
+        key = "coverage in green"
+        if d.mode == "hand":
+            key = "measured"
+            if len(self.retry_runs):
+                key += f" · <span style='color:#76beff'>{d.reacquired[:, j].sum()} recovered</span>"
+            if self.bridge.isChecked():
+                key += f" · <span style='color:{ESTIMATE}'>dashed = interpolated</span>"
         self.legend.setText(
-            f"<span style='color:{MINT}'>● Selected pose</span> &nbsp; ● Detection &nbsp; <span style='color:{GOLD}'>◯ Raw 3D</span> &nbsp; <span style='color:{PINK}'>◯ {self.ghost.text()}</span> &nbsp; | &nbsp; {len(d.events)} gaps ≥100 ms · {point} coverage in green"
+            f"<span style='color:{MINT}'>● Pose</span> &nbsp; ● Detection &nbsp; <span style='color:{GOLD}'>◯ Raw 3D</span> &nbsp; <span style='color:{PINK}'>◯ {self.ghost.text()}</span> &nbsp; | &nbsp; {len(d.events)} gaps ≥100 ms · {point} {key}"
         )
 
     def update_info(self):
         i, j, d = self.i, self.j, self.data
+        self.recovered_btn.setVisible(
+            self.diagnostics.isChecked() and d.mode == "hand" and bool(len(self.retry_runs))
+        )
         self.clock.setText(f"{stamp(d.times[i], 1)}  /  {stamp(d.times[-1], 1)}     {d.clock}  {d.sdk[i]}")
         self.alternative = None
         if d.mode != "shoulders" or not self.diagnostics.isChecked():

@@ -72,6 +72,7 @@ class Review:
         if not np.isfinite(self.smooth_ms) or self.smooth_ms < 0:
             raise ValueError("Expected a nonnegative smoothing time")
         self.scores = None
+        self.reacquired = None
         c = len(self.videos)
         self.ir_regions = take.get("ir_regions")
         if self.ir_regions is not None:
@@ -158,6 +159,14 @@ class Review:
                     if key in ("used", "recovered", "extra") and value.dtype.kind != "b":
                         raise ValueError(f"Expected a boolean {key} array")
                     setattr(self, key, value)
+                if self.mode == "hand" and "reacquired" in data:
+                    self.reacquired = data["reacquired"]
+                    if (
+                        self.reacquired.shape != (n, 21)
+                        or self.reacquired.dtype.kind != "b"
+                        or (self.reacquired & (~np.isfinite(self.xyz).all(2) | (self.used.sum(1) < 2))).any()
+                    ):
+                        raise ValueError("Invalid multiview recovery mask")
                 if "handedness_score" in data:
                     self.scores = data["handedness_score"]
                     if self.scores.shape != (n, c):
@@ -179,6 +188,8 @@ class Review:
         if self.scores is None:
             self.scores = np.full((n, c), np.nan)
         self.configure_mode()
+        if self.reacquired is None:
+            self.reacquired = np.zeros_like(self.visible)
 
     def configure_mode(self):
         if self.mode == "shoulders":

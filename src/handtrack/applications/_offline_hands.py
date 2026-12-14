@@ -72,6 +72,10 @@ def reprocess(data, engine, side, confidence, threshold, smoothing_ms, stop, pro
     """Make a comparison in memory, preserving every source measurement and timestamp."""
     if not data.calibrated or len(data.videos) < 2:
         raise ValueError("Hand reconstruction requires at least two calibrated cameras.")
+    if engine == "Recover occlusions":
+        from ._hand_recovery import recover
+
+        return recover(data, confidence, stop, progress)
     if engine == "Saved detections":
         if data.mode != "hand":
             raise ValueError("No cached hand detections")
@@ -97,5 +101,8 @@ def reprocess(data, engine, side, confidence, threshold, smoothing_ms, stop, pro
     result.filtered = smooth(xyz, data.times, smoothing_ms / 1000, data.subjects)
     result.baseline = data.filtered if data.mode == "hand" and data.side == result.side else xyz
     result.configure_mode()
+    result.reacquired = (
+        data.reacquired & result.visible if engine == "Saved detections" else np.zeros_like(result.visible)
+    )
     progress[0] = 100
     return result
