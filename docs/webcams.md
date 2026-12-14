@@ -62,6 +62,26 @@ Override this location with `MAVIS_WEBCAM_PROFILE`. Known DirectShow device path
 allow saved settings to follow cameras when numeric USB source indices change.
 Where identities cannot be verified, check camera order from the previews.
 
+## Check cameras individually, then together
+
+If each camera works on its own but the group does not, compare both cases
+using `mavis-track cameras --backend webcam` before collecting calibration data:
+
+1. Stop other applications using the cameras. Check the physical names and
+   previews; source indices depend on the capture backend.
+2. Use **Stop cameras**, select one source, and **Start selected cameras**.
+   Check its actual resolution, format, and received FPS in Camera Controls.
+   Repeat for each source using the same intended video modes.
+3. Stop capture, select the full group, and start the selected cameras together.
+   Check every live preview and received FPS. Successful individual tests do
+   not establish that the shared USB controller can sustain the group.
+4. If only the group fails, try **Retry with MJPEG / up to 15 FPS**, lower the
+   requested resolution, or move a camera to a different USB controller. Verify
+   the actual settings after each change; driver support varies.
+5. Restore the intended selection and order before calibration. Changing video
+   mode can make an existing calibration incompatible, so restore its recorded
+   settings or recalibrate before using 3D reconstruction.
+
 ## Calibration troubleshooting
 
 From a source checkout, launch calibration with the virtual environment's

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mavis-track"
 version = "0.3.2"
-description = "Hand landmark tracking, triangulation, kinematics, and streaming toolkit"
+description = "Multi-camera motion capture for hands, body, and face, with calibrated 3D reconstruction, live visualization, synchronized recording, and streaming."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = "MIT"

@@ -1,5 +1,5 @@
 site_name: MaViS
-site_description: Track hands, body, and face, reconstruct landmarks in calibrated 3D, and record or stream motion.
+site_description: Multi-camera motion capture for hands, body, and face, with calibrated 3D reconstruction, live visualization, synchronized recording, and streaming.
 site_url: https://jshulgach.github.io/mavis-track/
 repo_url: https://github.com/jshulgach/mavis-track
 repo_name: Jshulgach/mavis-track
