@@ -186,3 +186,24 @@ def test_separate_review_window_renders_and_closes_offscreen(trial, tmp_path, mo
     with ReplayData(session, c3d) as replay:
         assert show_replay(replay) == 0
     assert sum(observed) >= 2
+
+
+def test_open_vicon_in_existing_studio(app, trial, tmp_path, monkeypatch):
+    from handtrack.applications import _reprojection_qt as ui
+    from handtrack.applications._recent_recordings import recent
+
+    session, c3d, first, ids = trial
+    analyze_session(session, vicon_path=c3d, anchors_path=anchors(tmp_path/'anchors.csv', first))
+    manifest = session / 'manifest.json'
+    monkeypatch.setattr(ui.QFileDialog, 'getOpenFileName', lambda *args: (str(manifest), ''))
+    host = ui.ReprojectionWindow(manifest)
+    host.show()
+    try:
+        ui.open_review(host, str(c3d))
+        assert host.review.slider.minimum() == first and host.review.window() is host
+        assert recent()[0]['vicon'] == str(c3d)
+        ui.open_review(host, str(manifest))
+        assert host.review.data.mode == 'video'
+    finally:
+        host.close()
+        app.processEvents()

@@ -33,6 +33,7 @@ importlib.import_module("mavis_track.rtmpose").preload_studio_runtime()
 import cv2
 import numpy as np
 from handtrack.applications._branding import brand_window
+from handtrack.applications._studio_qt import StudioModeBar
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QColor, QImage, QPalette, QPixmap
@@ -249,6 +250,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.resize(1100, 760)
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
+        if self.isWindow():
+            StudioModeBar.install(self)
         self.main_layout = QHBoxLayout(central_widget)
         self.main_layout.setContentsMargins(6, 6, 6, 6)
         self.main_layout.setSpacing(6)
@@ -445,7 +448,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.text_size_spin.valueChanged.connect(self._queue_display_refresh)
         display_layout.addWidget(self.text_size_spin, 0, 1)
         self.camera_view_combo = QComboBox()
-        self.camera_view_combo.addItem("Fit full image", "fit")
+        self.camera_view_combo.addItem("Fit image", "fit")
         self.camera_view_combo.addItem("Fill (crop)", "fill")
         self.camera_view_combo.setAccessibleName("Camera view")
         self.camera_view_combo.currentIndexChanged.connect(self._on_camera_view_changed)
@@ -700,7 +703,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_status = QLabel("Broadcasting: Disabled")
         self.udp_status.setStyleSheet("color: #888;")
         udp_layout.addWidget(self.udp_status)
-        add_view_visibility_buttons(preview_layout, self)
+        add_view_visibility_buttons(preview_row, self)
         self._dashboard_modes.add_device_control(processing_layout)
         self.auto_exposure_checkbox = QCheckBox("Auto exposure")
         self.auto_exposure_checkbox.setChecked(True)

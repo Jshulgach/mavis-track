@@ -148,7 +148,8 @@ def test_bridge_display_is_optional_and_excluded_from_coverage(tmp_path, monkeyp
     app = QApplication.instance() or QApplication([])
     make_hand(tmp_path)
     monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 3)
-    w = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    host = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    w = host.review
     try:
         w.i = 16
         w.diagnostics.click()
@@ -160,7 +161,7 @@ def test_bridge_display_is_optional_and_excluded_from_coverage(tmp_path, monkeyp
         w.bridge.click()
         assert not w.estimated().any()
     finally:
-        w.close()
+        host.close()
         app.processEvents()
 
 
@@ -242,6 +243,50 @@ def test_individual_lengths_and_bend_limits(tmp_path):
     assert EDGES[7] == (7, 8) and BENDS[5] == (6, 7, 8)
 
 
+def test_compact_recording_toolbar_keeps_modes_and_controls_separate(app, tmp_path, monkeypatch):
+    from PyQt5.QtCore import QPoint
+
+    from handtrack.applications._reprojection_qt import Decoder, ReprojectionWindow
+
+    make_hand(tmp_path)
+    monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 3)
+    host = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    host.show()
+    page = host.review
+    bar = host.mode_bar
+    try:
+        page.model.click()
+        page.diagnostics.click()
+        host.status_timer.stop()
+        host.capture_status.setText("● Recording")
+        host.capture_status.show()
+        for width in (1280, 800, 980, 1400):
+            host.resize(width, 600)
+            app.processEvents()
+            rects = []
+            for widget in (
+                bar.live,
+                bar.playback,
+                bar.open_button,
+                host.capture_status,
+                page.take,
+                page.diagnostics,
+                page.model,
+                page.model_next,
+            ):
+                assert widget.isVisible()
+                rect = widget.rect()
+                rect.moveTopLeft(widget.mapTo(host, QPoint(0, 0)))
+                assert host.rect().contains(rect)
+                assert all(not rect.intersects(other) for other in rects)
+                rects.append(rect)
+            if width == 800:
+                assert page.tools.parentWidget() is page
+    finally:
+        host.close()
+        app.processEvents()
+
+
 def test_model_playback_toggle_and_next_estimate(tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QApplication
 
@@ -250,7 +295,8 @@ def test_model_playback_toggle_and_next_estimate(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     make_hand(tmp_path)
     monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 3)
-    w = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    host = ReprojectionWindow(tmp_path / "hand.mavis.json")
+    w = host.review
     try:
         w.diagnostics.click()
         w.bridge.click()
@@ -268,5 +314,5 @@ def test_model_playback_toggle_and_next_estimate(tmp_path, monkeypatch):
         w.bridge.click()
         assert not w.model.isChecked()
     finally:
-        w.close()
+        host.close()
         app.processEvents()

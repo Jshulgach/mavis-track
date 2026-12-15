@@ -155,7 +155,7 @@ copies; those are not covered by MAVIS's MIT license.
 
 The OptiTrack tracking window supports point-sized text, monitor DPI changes, a
 resizable sidebar and a text zoom control. Camera tiles use an adaptive grid.
-**Fit full image** preserves every pixel; **Fill area** crops the displayed edges
+**Fit image** preserves every pixel. **Fill (crop)** crops the displayed edges
 only. Display zoom/cropping never changes detector input or calibration geometry.
 
 OptiTrack auto-capture requires the board to remain still for at least 0.5 seconds

@@ -118,6 +118,9 @@ class Review:
             self.xyz = self.filtered = self.baseline = np.full((n, 21, 3), np.nan)
         else:
             self.index = np.load(directory / take["index"], allow_pickle=False)
+            if not isinstance(self.index, np.ndarray):
+                self.index.close()
+                raise ValueError("Expected an NPY camera index")
             n = len(self.index)
             if (
                 not n

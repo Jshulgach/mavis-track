@@ -6,6 +6,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -25,7 +26,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QShortcut,
     QSizePolicy,
     QSpinBox,
     QSplitter,
@@ -36,8 +36,9 @@ from PyQt5.QtWidgets import (
 from ._constrained_hand import estimate_hand
 from ._hand_recovery import short_bridges
 from ._offline_hands import reprocess
+from ._recent_recordings import RECORDING_ERRORS
 from ._reprojection import Review, read_manifest
-from ._studio_qt import StudioWindow
+from ._studio_qt import PlaybackPage, StudioWindow
 
 MINT, GOLD, PINK, WHITE = "#42e1c3", "#ffbd64", "#ff809a", "#eef4ff"
 CAM = ["#74bcff", "#bb99ff", "#55dbc9", "#f1ac69"]
@@ -443,16 +444,16 @@ class Decoder:
                 cap.release()
 
 
-class ReprojectionWindow(StudioWindow):
-    """One Studio surface, either a dashboard's central widget or a playback-first host."""
-
-    def __init__(self, path, parent=None):
+class ReprojectionPage(PlaybackPage):
+    def __init__(self, path):
         takes = read_manifest(path)
-        try:
-            initial = Review(*takes[0])
-        except (cv2.error, np.linalg.LinAlgError) as exc:
-            raise ValueError(str(exc)) from exc
-        super().__init__(parent)
+        initial = Review(*takes[0])
+        super().__init__()
+        self.recording = (
+            path,
+            initial.name,
+            f"{len(initial.videos)} cameras · {len(initial.sdk) / initial.hz:.1f} s",
+        )
         self.job = None
         self.stop_job = threading.Event()
         self.progress = [0]
@@ -467,7 +468,6 @@ class ReprojectionWindow(StudioWindow):
         self.playing = False
         self.large = None
         self.timer.timeout.connect(self.tick)
-        root = self.page
         layout = self.content
 
         def bar(parent):
@@ -498,10 +498,8 @@ class ReprojectionWindow(StudioWindow):
         self.model_next.setToolTip("Next modeled interval for the selected landmark (M)")
         header.addStretch()
         self.take = QComboBox()
-        self.take.setMinimumWidth(190)
+        self.take.setMinimumWidth(128)
         header.addWidget(self.take)
-        self.open_button = button(header, "Open…", self.open_file)
-        self.open_button.setToolTip("Open a capture folder’s manifest.json or a .mavis.json playback bundle")
         self.take.setMaximumWidth(300)
         self.diagnostics = button(header, "Diagnostics", lambda: None)
         self.diagnostics.setCheckable(True)
@@ -618,10 +616,9 @@ class ReprojectionWindow(StudioWindow):
             ("R", self.next_recovery),
             ("M", self.next_estimate),
         ]:
-            QShortcut(key, root, activated=fn, context=Qt.WidgetWithChildrenShortcut)
+            self.playback_shortcut(key, fn)
         self.take.currentIndexChanged.connect(self.choose)
         self.load_bundle(takes, initial)
-        self.attach()
 
     def playback_shown(self):
         self.timer.start(10)
@@ -629,7 +626,7 @@ class ReprojectionWindow(StudioWindow):
     def choose(self, n):
         try:
             d = Review(*self.takes[n])
-        except (ValueError, KeyError, TypeError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
+        except RECORDING_ERRORS as exc:
             QMessageBox.warning(self, "Could not load take", str(exc))
             self.take.blockSignals(True)
             self.take.setCurrentIndex(getattr(self, "current", -1))
@@ -647,18 +644,6 @@ class ReprojectionWindow(StudioWindow):
             and np.array_equal(d.index, previous.index)
         )
         self.activate(d, self.i if matched else None)
-
-    def open_file(self):
-        path = pick_file(self)
-        if not path:
-            return
-        try:
-            takes = read_manifest(path)
-            d = Review(*takes[0])
-        except (ValueError, KeyError, TypeError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
-            QMessageBox.warning(self, "Could not open recording", str(exc))
-            return
-        self.load_bundle(takes, d)
 
     def load_bundle(self, takes, d):
         self.takes = takes
@@ -959,6 +944,12 @@ class ReprojectionWindow(StudioWindow):
             if self.owner is self.decoder and (self.playing or self.asked == self.want):
                 try:
                     self.images = self.pending.result()
+                    bar = self.window().mode_bar
+                    key = str(self.recording[0])
+                    if key not in bar.previews:
+                        image = next((img for img in self.images if img is not None), None)
+                        if image is not None:
+                            bar.cache_preview(key, image)
                 except (cv2.error, OSError, ValueError):
                     self.images = [None] * len(self.cams)
                 self.loaded = self.i = self.asked
@@ -1063,7 +1054,7 @@ class ReprojectionWindow(StudioWindow):
         self.pause()
         self.stop_job.clear()
         self.progress[0] = 0
-        for w in (self.take, self.open_button, self.variant, self.diagnostics, self.play):
+        for w in (self.take, self.window().mode_bar.open_button, self.variant, self.diagnostics, self.play):
             w.setEnabled(False)
         self.job = self.pool.submit(
             reprocess,
@@ -1083,7 +1074,7 @@ class ReprojectionWindow(StudioWindow):
                 self.reprocess.setText(f"Cancel  {self.progress[0]}%")
             return
         future, self.job = self.job, None
-        for w in (self.take, self.open_button, self.variant, self.diagnostics, self.play):
+        for w in (self.take, self.window().mode_bar.open_button, self.variant, self.diagnostics, self.play):
             w.setEnabled(True)
         self.reprocess.setText("Reprocess…")
         if self.stop_job.is_set():
@@ -1269,30 +1260,99 @@ class ReprojectionWindow(StudioWindow):
 def pick_file(parent):
     return QFileDialog.getOpenFileName(
         parent,
-        "Open a MAVIS recording manifest or playback bundle",
+        "Open recording",
         "",
-        "Recordings (manifest.json *.mavis.json)",
+        "Recordings (manifest.json *.mavis.json session.json *.npz *.c3d *.C3D);;"
+        "Camera recordings (manifest.json *.mavis.json);;"
+        "Landmarks (session.json *.npz);;Vicon (*.c3d *.C3D)",
     )[0]
 
 
-def open_review(parent):
-    existing = parent if isinstance(parent, StudioWindow) else getattr(parent, "_playback", None)
-    if existing is not None:
-        existing.show_playback()
-        return
-    path = pick_file(parent)
-    if path:
+def recording_page(path, vicon=""):
+    path = Path(path).expanduser().absolute()
+    if vicon:
+        from ._sync_replay import ReplayData, sync_page
+
+        data = ReplayData(path.parent if path.is_file() else path, vicon)
         try:
-            ReprojectionWindow(path, parent)
-        except (ValueError, OSError, KeyError, TypeError, cv2.error, np.linalg.LinAlgError) as exc:
-            QMessageBox.warning(parent, "Playback", str(exc))
+            page = sync_page(data)
+        except RECORDING_ERRORS:
+            data.close()
+            raise
+        page.recording = (path, data.manifest.get("trial_name") or data.directory.name, "Vicon", vicon)
+    elif (
+        path.suffix.lower() == ".npz"
+        or path.name == "session.json"
+        or (
+            path.is_dir()
+            and not (path / "manifest.json").is_file()
+            and any((path / name).is_file() for name in ("session.json", "landmarks.npz"))
+        )
+    ):
+        from argparse import Namespace
+
+        from ._landmark_replay_qt import LandmarkPage
+
+        page = LandmarkPage(Namespace(session=path, width=960, height=720, fps=None, loop=False))
+    else:
+        page = ReprojectionPage(path)
+    return page
 
 
-def launch(path):
+def open_review(parent, path=None, vicon=""):
+    existing = parent if isinstance(parent, StudioWindow) else getattr(parent, "_playback", None)
+    if existing is not None and getattr(existing.review, "job", None) is not None:
+        QMessageBox.information(
+            parent, "Playback", "Finish or cancel reprocessing before changing recordings."
+        )
+        return
+    if path is None:
+        path = pick_file(parent)
+    if not path:
+        return
+    if Path(path).suffix.lower() == ".c3d":
+        vicon = path
+        path = QFileDialog.getOpenFileName(
+            parent,
+            "Choose the camera manifest aligned to this C3D",
+            str(Path(vicon).parent),
+            "Camera recording (manifest.json)",
+        )[0]
+        if not path:
+            return
+    try:
+        page = recording_page(path, vicon)
+    except RECORDING_ERRORS as exc:
+        QMessageBox.warning(
+            parent,
+            "Playback",
+            f"Could not open {Path(path).name}. Check the recording and its associated files.\n{exc}",
+        )
+        return
+    if existing is None:
+        StudioWindow(page, parent)
+    else:
+        existing.replace_review(page)
+
+
+class ReprojectionWindow(StudioWindow):
+    def __init__(self, path, parent=None, *, live_options=None):
+        super().__init__(recording_page(path), parent, live_options=live_options)
+
+    # Existing local launchers can still select a hand model and starting frame.
+    @property
+    def model(self):
+        return self.review.model
+
+    def seek(self, frame):
+        self.review.seek(frame)
+
+
+def launch(path, *, live_options=None):
     app = QApplication.instance() or QApplication([])
     from ._dashboard_qt import apply_dashboard_palette
 
     apply_dashboard_palette(app)
-    window = ReprojectionWindow(path)
+    window = ReprojectionWindow(path, live_options=live_options)
     window.show()
     return app.exec_()

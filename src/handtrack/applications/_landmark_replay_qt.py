@@ -1,22 +1,27 @@
 """Timed playback of bounded-memory landmark sessions in MaViS Studio."""
 
 import time
+from pathlib import Path
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QApplication, QLabel, QPushButton, QShortcut
+from PyQt5.QtWidgets import QApplication, QLabel, QPushButton
 
 from ._dashboard_qt import apply_dashboard_palette
 from ._display import ImagePreview
+from ._recent_recordings import RECORDING_ERRORS
 from ._replay import _canvas, _frames
-from ._studio_qt import StudioWindow
+from ._studio_qt import PlaybackPage, StudioWindow
 
 
-class LandmarkWindow(StudioWindow):
+class LandmarkPage(PlaybackPage):
     def __init__(self, args):
         self.args = args
         self.reset_stream()
         super().__init__()
+        path = Path(args.session).absolute()
+        title = path.parent.name if path.name in ("session.json", "landmarks.npz") else path.name
+        self.recording = (path, title, "Landmarks")
         self.header.addWidget(QLabel("Recorded landmarks"))
         self.header.addStretch()
         self.position = QLabel()
@@ -26,11 +31,15 @@ class LandmarkWindow(StudioWindow):
         self.play = QPushButton("Play")
         self.play.clicked.connect(self.toggle)
         self.content.addWidget(self.play)
-        QShortcut("Space", self.page, activated=self.toggle, context=Qt.WidgetWithChildrenShortcut)
+        self.playback_shortcut("Space", self.toggle)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.advance)
-        self.attach()
-        self.toggle()
+        self.first_show = True
+
+    def playback_shown(self):
+        if self.first_show:
+            self.first_show = False
+            self.toggle()
 
     def reset_stream(self):
         self.frames = _frames(self.args.session)
@@ -55,7 +64,7 @@ class LandmarkWindow(StudioWindow):
         if self.frame is None:
             try:
                 self.reset_stream()
-            except (OSError, ValueError) as exc:
+            except RECORDING_ERRORS as exc:
                 self.fail(exc)
                 return
         self.started = time.perf_counter() - self.elapsed
@@ -93,7 +102,7 @@ class LandmarkWindow(StudioWindow):
             else:
                 self.due = stamp + 1 / rate
             self.schedule()
-        except (OSError, ValueError) as exc:
+        except RECORDING_ERRORS as exc:
             self.fail(exc)
 
     def fail(self, exc):
@@ -107,10 +116,15 @@ class LandmarkWindow(StudioWindow):
         self.frames.close()
 
 
+class LandmarkWindow(StudioWindow):
+    def __init__(self, args):
+        super().__init__(LandmarkPage(args))
+
+
 def launch(args):
     app = QApplication.instance() or QApplication([])
     apply_dashboard_palette(app)
     window = LandmarkWindow(args)
     window.show()
     result = app.exec_()
-    return 1 if getattr(window, "error", False) else result
+    return 1 if getattr(window.review, "error", False) else result

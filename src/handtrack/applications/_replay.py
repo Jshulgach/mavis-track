@@ -9,6 +9,8 @@ import numpy as np
 from handtrack.tracker import get_hand_connections
 from mavis_track import iter_session_chunks
 
+from ._recent_recordings import RECORDING_ERRORS
+
 
 def _draw_landmarks(canvas, landmarks, valid=None):
     batch = np.asarray(landmarks)
@@ -87,7 +89,7 @@ def main(argv=None):
         else:
             try:
                 return launch(args)
-            except (OSError, ValueError) as exc:
+            except RECORDING_ERRORS as exc:
                 print(f"[mavis] Cannot replay session: {exc}")
                 return 1
     try:
@@ -114,7 +116,7 @@ def main(argv=None):
                 current = following
             if not args.loop or args.no_display:
                 return 0
-    except (OSError, ValueError) as exc:
+    except RECORDING_ERRORS as exc:
         print(f"[mavis] Cannot replay session: {exc}")
         return 1
     finally:

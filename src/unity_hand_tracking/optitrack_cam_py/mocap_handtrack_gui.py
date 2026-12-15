@@ -36,6 +36,7 @@ import numpy as np
 from handtrack.applications._illumination_qt import IlluminationPanel
 
 from handtrack.applications._branding import brand_window
+from handtrack.applications._studio_qt import StudioModeBar
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QImage, QPixmap
@@ -176,8 +177,10 @@ class StereoHandTrackerGUI(QMainWindow):
     """Main window with multi-camera display and control panel."""
 
     def __init__(self, calc_splay: bool = False, *, model="mediapipe", mode="hands",
-                 wilor_root=None, wilor_device="auto", wilor_fast=False, wilor_batch_size=2):
-        super().__init__()
+                 wilor_root=None, wilor_device="auto", wilor_fast=False, wilor_batch_size=2, studio_parent=None):
+        super().__init__(studio_parent)
+        if studio_parent is not None:
+            self.setWindowFlags(Qt.Widget)
         self.inference_model = model
         self.tracking_mode = mode
         self._wilor_options = dict(root=wilor_root, device=wilor_device,
@@ -293,6 +296,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self._initial_geometry_applied = False
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
+        if self.isWindow():
+            StudioModeBar.install(self)
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(4, 4, 4, 4)
         self.display_splitter = QSplitter(Qt.Horizontal)
@@ -327,8 +332,9 @@ class StereoHandTrackerGUI(QMainWindow):
         super().showEvent(event)
         if not self._initial_geometry_applied:
             self._initial_geometry_applied = True
-            self._fit_to_screen()
-            handle = self.windowHandle()
+            if self.isWindow():
+                self._fit_to_screen()
+            handle = self.window().windowHandle()
             if handle is not None:
                 handle.screenChanged.connect(self._on_display_screen_changed)
                 self._on_display_screen_changed(handle.screen())
@@ -347,9 +353,9 @@ class StereoHandTrackerGUI(QMainWindow):
         if screen is not None:
             screen.logicalDotsPerInchChanged.connect(self._queue_display_refresh)
             available = screen.availableGeometry().adjusted(12, 12, -12, -12)
-            frame = self.frameGeometry()
+            frame = self.window().frameGeometry()
             if frame.width() > available.width() or frame.height() > available.height():
-                fit_window_to_screen(self, preferred=(self.width(), self.height()))
+                fit_window_to_screen(self.window(), preferred=(self.width(), self.height()))
         self._queue_display_refresh()
 
     def _queue_display_refresh(self, *args):
@@ -604,7 +610,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.text_size_spin.valueChanged.connect(self._queue_display_refresh)
         display_layout.addWidget(self.text_size_spin, 0, 1)
         self.camera_view_combo = QComboBox()
-        self.camera_view_combo.addItem("Fit full image", "fit")
+        self.camera_view_combo.addItem("Fit image", "fit")
         self.camera_view_combo.addItem("Fill (crop)", "fill")
         self.camera_view_combo.setAccessibleName("Camera view")
         self.camera_view_combo.currentIndexChanged.connect(self._on_camera_view_changed)
@@ -916,7 +922,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_status = QLabel("Broadcasting: Disabled")
         self.udp_status.setStyleSheet("color: #888;")
         udp_layout.addWidget(self.udp_status)
-        add_view_visibility_buttons(preview_layout, self)
+        add_view_visibility_buttons(preview_row, self)
         self._dashboard_modes.add_device_control(processing_layout)
         for group in (tracking, preview, trial):
             panel.live_layout.addWidget(group)
@@ -1247,6 +1253,8 @@ class StereoHandTrackerGUI(QMainWindow):
             self.record_status.setToolTip(f"{recording.directory}\n{self._record_stop_error or status}")
             self._show_ttl_status(status.get("ttl"), finished=True)
             self._active_recording = None
+            if not self._record_stop_error and not status.get("error"):
+                StudioModeBar.recording_finished(self, recording.directory)
             if self._nexus_error:
                 self.record_status.setText("Saved video · Nexus trigger error — see log")
                 self.record_status.setToolTip(self.record_status.toolTip()+'\n'+self._nexus_error)
@@ -1257,7 +1265,7 @@ class StereoHandTrackerGUI(QMainWindow):
                 else:
                     self.stop_tracking()
                     if self._closing_capture and self._wilor_session is None:
-                        self.close()
+                        self.window().close()
                     return
         self.record_btn.setEnabled(manager is not None and self.is_running)
         recorder = getattr(manager, "recorder", None)
@@ -1734,7 +1742,7 @@ class StereoHandTrackerGUI(QMainWindow):
             label.clear()
         self.status_label.setText(f"Status: {error or state}")
         if self._closing_wilor:
-            self.close()
+            self.window().close()
 
     def _update_wilor(self):
         self._update_capture_controls()
@@ -2357,7 +2365,7 @@ class StereoHandTrackerGUI(QMainWindow):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
-            self.close()
+            self.window().close()
 
     # ------------------------------------------------------------------ #
     # 3D Visualization
@@ -2749,7 +2757,7 @@ class StereoHandTrackerGUI(QMainWindow):
             self.stop_tracking()
             self.status_label.setText("Waiting for inference model cleanup…")
             event.ignore()
-            QTimer.singleShot(100, self.close)
+            QTimer.singleShot(100, self.window().close)
             return
         self._closing_capture = True
         if self._wilor_session is not None:

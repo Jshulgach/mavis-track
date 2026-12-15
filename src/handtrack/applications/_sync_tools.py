@@ -21,6 +21,8 @@ def add_parsers(subparsers):
 
 
 def run(args):
+    from ._recent_recordings import RECORDING_ERRORS
+
     try:
         if args.command == 'sync-report':
             from mavis_track._sync_analysis import analyze_session
@@ -43,6 +45,6 @@ def run(args):
                 print(f'Checked C3D/recording identity and decoded {decoded} mapped images. See report for timing confidence.')
                 return 0
             return show_replay(data)
-    except (OSError, ValueError, RuntimeError, KeyError, ImportError) as exc:
+    except (*RECORDING_ERRORS, ImportError) as exc:
         print(f'Sync review failed: {exc}')
         return 1

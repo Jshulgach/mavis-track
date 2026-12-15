@@ -116,7 +116,7 @@ FPS close to the webcam's measured rate.
 
 Use **Start Recording** and **Stop Recording** to save a raw AVI for each
 selected camera, with the source ID and frame timing in `frames.jsonl`.
-Switching between **Live** and **Settings** keeps recording running. Stopping the cameras or closing
+Switching between the **Controls** and **Settings** tabs in Live keeps recording running. Stopping the cameras or closing
 the dashboard finishes the writers first. A trial is marked incomplete
 if any selected camera produced no saved frames.
 
@@ -195,7 +195,7 @@ Changed resolution, video format, device identity, focus or zoom prevents incomp
 ## Track
 
 Both camera dashboards provide **Display → Text size** (80–200%) and
-**Fit full image / Fill area**. Text uses point sizes and refreshes after monitor
+**Fit image / Fill (crop)**. Text uses point sizes and refreshes after monitor
 DPI changes; moving an oversized window to a smaller monitor shrinks it to the
 usable desktop. The sidebar resizes beside the video and scrolls on small screens;
 smoothing settings use one field per row. Fill area crops only the displayed

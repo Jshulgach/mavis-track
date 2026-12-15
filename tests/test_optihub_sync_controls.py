@@ -235,6 +235,11 @@ def test_optitrack_dashboard_tabs_keep_recording_active(monkeypatch, tmp_path):
         manifest = json.loads((recorder.directory / "manifest.json").read_text())
         assert manifest["complete"] and manifest["frames_per_camera"] == {"0": 3}
         assert "Saved" in window.record_status.text()
+        assert window.mode_bar.review_last.isVisible()
+        window.mode_bar.review_last.click()
+        assert window._playback.review.data.mode == "video"
+        window.mode_bar.live.click()
+        assert window.is_running
     finally:
         if manager.recorder is not None and window._record_stop_thread is None:
             manager.stop_recording()

@@ -208,6 +208,10 @@ class WebcamRecordingControls(QGroupBox):
                     f"Saved · {state['written']} frames · {state['dropped']} queue drops")
             self.record_status.setText(text)
             self.record_status.setToolTip(str(stopped.directory))
+            if not self._stop_error and not state["error"]:
+                from ._studio_qt import StudioModeBar
+
+                StudioModeBar.recording_finished(self.owner, stopped.directory)
             callback, self._after_stop = self._after_stop, None
             if callback is not None:
                 if recorder is None:

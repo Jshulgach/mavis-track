@@ -34,7 +34,7 @@ inference or the separately controlled 3D view, and capture still rasterizes
 frames for recording. The initial preview setting is saved in session metadata;
 changes during recording are logged as `camera_preview_changed` events.
 Set playback FPS, codec, and timing in **Settings → Recording and sync**. You
-can switch between **Live** and **Settings** during a trial. The recording
+can switch between the **Controls** and **Settings** tabs in Live during a trial. The recording
 button and status stay visible. Open **Details** for full status messages.
 
 ### Local camera recording control

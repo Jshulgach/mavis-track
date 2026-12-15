@@ -488,11 +488,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "gui" and args.reprojection:
         if args.source is not None:
             parser.error("Playback supplies its own camera sources")
+        if args.model == "rtmpose":
+            parser.error("Select RTMPose from Body backend in the dashboard or use --studio --mode pose")
+        from ._recent_recordings import RECORDING_ERRORS
         from ._reprojection_qt import launch
 
+        options = {name: getattr(args, name) for name in
+                   ("backend", "model", "mode", "wilor_root", "wilor_device", "wilor_fast", "wilor_batch_size")}
         try:
-            return launch(args.reprojection)
-        except (ValueError, KeyError, TypeError, OSError) as exc:
+            return launch(args.reprojection, live_options=options)
+        except RECORDING_ERRORS as exc:
             print(f"MAVIS review: {exc}", file=sys.stderr)
             return 1
 
