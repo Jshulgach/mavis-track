@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
 from ._constrained_hand import estimate_hand
 from ._hand_recovery import short_bridges
 from ._offline_hands import reprocess
+from ._playback_emg_qt import EmgStrip
 from ._recent_recordings import RECORDING_ERRORS
 from ._reprojection import Review, read_manifest
 from ._studio_qt import PlaybackPage, StudioWindow
@@ -492,7 +493,8 @@ class ReprojectionPage(PlaybackPage):
         header = self.header
         self.model = check(header, "Hand model", False)
         self.model.setToolTip(
-            "Use unsmoothed 3D anchors and fit missing landmarks to camera observations, segment lengths and bend limits. M jumps to the next estimate."
+            "Adapt to gap duration and motion between raw 3D anchors. Require camera support, "
+            "segment lengths and bend limits. M jumps to the next estimate."
         )
         self.model_next = button(header, "Next estimate", self.next_estimate)
         self.model_next.setToolTip("Next modeled interval for the selected landmark (M)")
@@ -577,7 +579,10 @@ class ReprojectionPage(PlaybackPage):
         split.setChildrenCollapsible(False)
         split.setSizes([815, 585])
         self.legend = QLabel()
+        self.legend.setWordWrap(True)
         layout.addWidget(self.legend)
+        self.emg = EmgStrip()
+        layout.addWidget(self.emg)
         self.timeline = Timeline(self)
         layout.addWidget(self.timeline)
         row = bar(layout)
@@ -682,6 +687,7 @@ class ReprojectionPage(PlaybackPage):
         self.pause()
         preserve = at is not None and self.data is not None and d.mode == self.data.mode == "hand"
         self.data = d
+        self.emg.bind(d.emg)
         self.model.setVisible(d.mode == "hand")
         self.model_points = self.model_cameras = None
         self.model_runs = ()
@@ -1188,6 +1194,7 @@ class ReprojectionPage(PlaybackPage):
 
     def update_info(self):
         i, j, d = self.i, self.j, self.data
+        self.emg.show_frame(d.times[i])
         self.model_next.setVisible(d.mode == "hand" and self.model.isChecked() and bool(len(self.model_runs)))
         self.recovered_btn.setVisible(
             self.diagnostics.isChecked() and d.mode == "hand" and bool(len(self.retry_runs))
