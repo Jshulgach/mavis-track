@@ -528,6 +528,24 @@ def test_switching_capture_backend_maps_selected_physical_camera(app, monkeypatc
         wait_for(app, lambda: not dialog.timer.isActive())
 
 
+def test_recording_rejects_one_expired_camera(tmp_path):
+    import threading
+
+    from unity_hand_tracking.webcam.multi_webcam import CameraManager, CameraWorker
+
+    manager = CameraManager.__new__(CameraManager)
+    manager.recorder = None
+    manager._record_lock = threading.Lock()
+    manager.workers = [CameraWorker(index) for index in (2, 7)]
+    for worker in manager.workers:
+        worker.publish_frame(np.zeros((48, 64, 3), np.uint8))
+    manager.workers[1].frame_timestamp -= 1
+    with pytest.raises(RuntimeError, match="fresh frames from every selected camera"):
+        manager.start_recording(tmp_path / "expired", nominal_fps=30, trial_name="expired", codec="MJPG")
+    assert manager.recorder is None
+    assert not (tmp_path / "expired").exists()
+
+
 @pytest.mark.parametrize("mode,shared", [("camera", False), ("camera", True), ("nexus", False)])
 def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch, tmp_path, mode, shared):
     import json
@@ -560,6 +578,15 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
         for camera in manager.workers:
             camera.publish_frame(np.full((48, 64, 3), camera.cam_index * 10, np.uint8))
 
+    # These workers have no capture threads. Supply the pre-roll frame when
+    # Qt dispatches Start, so UDP scheduling cannot age it out before validation.
+    start_recording = manager.start_recording
+
+    def start_with_current_frames(*args, **kwargs):
+        publish()
+        return start_recording(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "start_recording", start_with_current_frames)
     window = StereoHandTrackerGUI()
     window.tracker = SimpleNamespace(cam_mgr=manager, calibration_available=False, cleanup=lambda: None)
     window.is_running = True
@@ -597,7 +624,6 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
             if shared:
                 assert request("status")["output_root"] == str(tmp_path.resolve())
                 (tmp_path / "Bench_01").mkdir()
-            publish()
             assert request("start")["recording"]
             recorder = manager.recorder
             if shared:
