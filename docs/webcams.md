@@ -195,7 +195,7 @@ Changed resolution, video format, device identity, focus or zoom prevents incomp
 ## Track
 
 Both camera dashboards provide **Display → Text size** (80–200%) and
-**Fit full image / Fill area**. Text uses point sizes and refreshes after monitor
+**Fit image / Fill (crop)**. Text uses point sizes and refreshes after monitor
 DPI changes; moving an oversized window to a smaller monitor shrinks it to the
 usable desktop. The sidebar resizes beside the video and scrolls on small screens;
 smoothing settings use one field per row. Fill area crops only the displayed

@@ -610,7 +610,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.text_size_spin.valueChanged.connect(self._queue_display_refresh)
         display_layout.addWidget(self.text_size_spin, 0, 1)
         self.camera_view_combo = QComboBox()
-        self.camera_view_combo.addItem("Fit full image", "fit")
+        self.camera_view_combo.addItem("Fit image", "fit")
         self.camera_view_combo.addItem("Fill (crop)", "fill")
         self.camera_view_combo.setAccessibleName("Camera view")
         self.camera_view_combo.currentIndexChanged.connect(self._on_camera_view_changed)
@@ -922,7 +922,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self.udp_status = QLabel("Broadcasting: Disabled")
         self.udp_status.setStyleSheet("color: #888;")
         udp_layout.addWidget(self.udp_status)
-        add_view_visibility_buttons(preview_layout, self)
+        add_view_visibility_buttons(preview_row, self)
         self._dashboard_modes.add_device_control(processing_layout)
         for group in (tracking, preview, trial):
             panel.live_layout.addWidget(group)

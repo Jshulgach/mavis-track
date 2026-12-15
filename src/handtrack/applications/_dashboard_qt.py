@@ -125,8 +125,8 @@ class ViewVisibilityButton(QToolButton):
         return super().eventFilter(watched, event)
 
 
-def add_view_visibility_buttons(layout, owner):
-    row = QHBoxLayout()
+def add_view_visibility_buttons(row, owner):
+    """Keep both visibility toggles on the existing view selector row."""
     row.setSpacing(4)
     owner.camera_view_button = ViewVisibilityButton(owner.camera_preview_checkbox, "live camera views", camera=True)
     owner.reconstruction_view_button = ViewVisibilityButton(owner.show_3d_checkbox, "3D view")
@@ -134,8 +134,6 @@ def add_view_visibility_buttons(layout, owner):
         lambda checked: owner.analysis_tabs.setCurrentIndex(0) if checked else None)
     row.addWidget(owner.camera_view_button)
     row.addWidget(owner.reconstruction_view_button)
-    row.addStretch()
-    layout.addLayout(row)
 
 
 class DashboardControls(QFrame):
@@ -251,6 +249,9 @@ class DashboardControls(QFrame):
         if compact == getattr(self, "_compact", None):
             return
         self._compact = compact
+        self.layout().setContentsMargins(5, 1 if compact else 5, 5, 1 if compact else 5)
+        self.layout().setSpacing(2 if compact else 5)
+        self.live_layout.setContentsMargins(3, 1 if compact else 4, 3, 1 if compact else 3)
         self.live_layout.setSpacing(2 if compact else 5)
         groups = [self.session]
         for index in range(self.live_layout.count()):
