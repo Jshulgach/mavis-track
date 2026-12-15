@@ -36,6 +36,7 @@ import numpy as np
 from handtrack.applications._illumination_qt import IlluminationPanel
 
 from handtrack.applications._branding import brand_window
+from handtrack.applications._studio_qt import StudioModeBar
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QImage, QPixmap
@@ -293,6 +294,7 @@ class StereoHandTrackerGUI(QMainWindow):
         self._initial_geometry_applied = False
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
+        StudioModeBar.install(self)
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(4, 4, 4, 4)
         self.display_splitter = QSplitter(Qt.Horizontal)

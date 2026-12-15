@@ -33,6 +33,7 @@ importlib.import_module("mavis_track.rtmpose").preload_studio_runtime()
 import cv2
 import numpy as np
 from handtrack.applications._branding import brand_window
+from handtrack.applications._studio_qt import StudioModeBar
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QColor, QImage, QPalette, QPixmap
@@ -249,6 +250,8 @@ class StereoHandTrackerGUI(QMainWindow):
         self.resize(1100, 760)
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
+        if self.isWindow():
+            StudioModeBar.install(self)
         self.main_layout = QHBoxLayout(central_widget)
         self.main_layout.setContentsMargins(6, 6, 6, 6)
         self.main_layout.setSpacing(6)

@@ -161,13 +161,8 @@ class DashboardControls(QFrame):
         layout.addWidget(self.session)
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("Dashboard controls")
-        playback = QToolButton()
-        playback.setText("Playback…")
-        playback.setToolTip("Open a MAVIS recording without changing live camera settings")
-        playback.clicked.connect(self._open_playback)
-        self.tabs.setCornerWidget(playback)
         self.tabs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
-        self.live_scroll, self.live_layout = self._page("Live")
+        self.live_scroll, self.live_layout = self._page("Controls")
         self.settings_scroll, self.settings_layout = self._page("Settings")
         self.live_layout.setAlignment(Qt.AlignTop)
         self.settings_layout.addStretch(1)
@@ -181,11 +176,6 @@ class DashboardControls(QFrame):
         layout.setContentsMargins(7, 15, 7, 6)
         layout.setSpacing(4)
         return group, layout
-
-    def _open_playback(self):
-        from ._reprojection_qt import open_review
-
-        open_review(self.window())
 
     def _page(self, name):
         scroll = QScrollArea()

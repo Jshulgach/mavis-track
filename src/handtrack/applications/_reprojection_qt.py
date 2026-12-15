@@ -25,7 +25,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QShortcut,
     QSizePolicy,
     QSpinBox,
     QSplitter,
@@ -467,7 +466,6 @@ class ReprojectionWindow(StudioWindow):
         self.playing = False
         self.large = None
         self.timer.timeout.connect(self.tick)
-        root = self.page
         layout = self.content
 
         def bar(parent):
@@ -618,7 +616,7 @@ class ReprojectionWindow(StudioWindow):
             ("R", self.next_recovery),
             ("M", self.next_estimate),
         ]:
-            QShortcut(key, root, activated=fn, context=Qt.WidgetWithChildrenShortcut)
+            self.playback_shortcut(key, fn)
         self.take.currentIndexChanged.connect(self.choose)
         self.load_bundle(takes, initial)
         self.attach()

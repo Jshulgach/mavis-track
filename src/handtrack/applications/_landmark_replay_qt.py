@@ -4,7 +4,7 @@ import time
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QApplication, QLabel, QPushButton, QShortcut
+from PyQt5.QtWidgets import QApplication, QLabel, QPushButton
 
 from ._dashboard_qt import apply_dashboard_palette
 from ._display import ImagePreview
@@ -26,7 +26,7 @@ class LandmarkWindow(StudioWindow):
         self.play = QPushButton("Play")
         self.play.clicked.connect(self.toggle)
         self.content.addWidget(self.play)
-        QShortcut("Space", self.page, activated=self.toggle, context=Qt.WidgetWithChildrenShortcut)
+        self.playback_shortcut("Space", self.toggle)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.advance)
         self.attach()

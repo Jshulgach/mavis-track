@@ -156,18 +156,38 @@ def test_studio_uses_one_window_and_preserves_both_modes(tmp_path, monkeypatch, 
     monkeypatch.setattr(ui, "pick_file", lambda parent: str(path))
     host = StereoHandTrackerGUI() if start_live else ui.ReprojectionWindow(path)
     host.show()
+    bar = host.mode_bar
+    buttons = (bar.live, bar.playback)
+
+    def check_mode(is_live):
+        app.processEvents()
+        assert host.mode_bar is bar
+        assert all(button.isVisible() and button.isEnabled() for button in buttons)
+        assert bar.live.isChecked() == is_live
+        assert bar.playback.isChecked() != is_live
+        assert bar.live.geometry().right() < bar.playback.geometry().left()
+        assert bar.mapTo(host, bar.rect().topLeft()).y() == 0
+
     try:
+        check_mode(start_live)
+        positions = [button.geometry().topLeft() for button in buttons]
         if start_live:
+            with monkeypatch.context() as patch:
+                patch.setattr(ui, "pick_file", lambda parent: "")
+                bar.playback.click()
+                check_mode(True)
+                assert getattr(host, "_playback", None) is None
             live = host
-            live.control_panel.tabs.cornerWidget().click()
+            bar.playback.click()
             player = live._playback
         else:
             player = host
             assert player.live_window is None
-            player.live.click()
+            bar.live.click()
             live = player.live_window
-            live.control_panel.tabs.cornerWidget().click()
-        app.processEvents()
+            bar.playback.click()
+        check_mode(False)
+        assert [button.geometry().topLeft() for button in buttons] == positions
         assert live.window() is player.window() is host
         assert player.page.isVisible() and not live.control_panel.isVisible()
         player.seek(2)
@@ -178,22 +198,30 @@ def test_studio_uses_one_window_and_preserves_both_modes(tmp_path, monkeypatch, 
         assert player.i == 2
         player.diagnostics.click()
         player.toggle()
-        player.live.click()
+        bar.playback.click()
+        assert player.playing
+        bar.live.click()
+        check_mode(True)
+        assert [button.geometry().topLeft() for button in buttons] == positions
         assert not player.playing and not player.timer.isActive()
         assert live.control_panel.isVisible() and not player.page.isVisible()
         live.control_panel.tabs.setCurrentIndex(1)
         with monkeypatch.context() as patch:
             patch.setattr(type(live.recording), "busy", property(lambda self: True))
             patch.setattr(ui, "pick_file", lambda parent: pytest.fail("Recording was already open"))
-            live.control_panel.tabs.cornerWidget().click()
+            bar.playback.click()
             assert player.capture_status.isVisible() and "Recording" in player.capture_status.text()
             assert player.timer.isActive() and player.i == 2 and player.diagnostics.isChecked()
         app.setActiveWindow(host)
-        player.page.setFocus()
-        QTest.keyClick(player.page, Qt.Key_Escape)
+        bar.playback.setFocus()
+        QTest.keyClick(bar.playback, Qt.Key_Escape)
         assert host.isVisible() and live.control_panel.isVisible()
         assert live.control_panel.tabs.currentIndex() == 1
-        live.control_panel.tabs.cornerWidget().click()
+        check_mode(True)
+        live.control_panel.tabs.setFocus()
+        QTest.keyClick(live.control_panel.tabs, Qt.Key_Space)
+        assert not player.playing
+        bar.playback.click()
         with monkeypatch.context() as patch:
             patch.setattr(live.recording, "finish_before", lambda *args, **kwargs: True)
             assert not host.close()
@@ -227,9 +255,9 @@ def test_replay_cli_landmarks_share_studio(tmp_path, monkeypatch):
             assert host.index == 3 and host.preview.pixmap() is not None
             host.play.click()
             assert host.timer.isActive()
-            host.live.click()
+            host.mode_bar.live.click()
             assert host.live_window.window() is host and not host.timer.isActive()
-            host.live_window.control_panel.tabs.cornerWidget().click()
+            host.mode_bar.playback.click()
             assert host.page.isVisible() and not host.timer.isActive()
         finally:
             host.close()

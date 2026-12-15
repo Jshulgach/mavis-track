@@ -2,6 +2,7 @@
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
+    QButtonGroup,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -31,7 +32,72 @@ QToolTip { background:#20344b; color:white; }
 """
 
 
-class StudioWindow(QStackedWidget):
+class StudioModeBar(QWidget):
+    """Keep the same mode controls above the live dashboard and recording."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setStyleSheet(
+            STYLE
+            + """
+            QPushButton[mode="true"] {
+                font-weight:600; min-width:68px; padding:5px 9px;
+            }
+            QPushButton[mode="true"]:checked {
+                background:#46d7bc; border-color:#46d7bc; color:#071d25;
+            }
+            QPushButton[mode="true"]:focus { border-color:#ffffff; }
+        """
+        )
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(15, 9, 15, 9)
+        self.row.setSpacing(8)
+        title = QLabel("MaViS")
+        title.setStyleSheet("color:#f2f7ff;font:bold 15pt 'Segoe UI'")
+        self.row.addWidget(title)
+        self.live = QPushButton("Live")
+        self.playback = QPushButton("Playback")
+        self.buttons = QButtonGroup(self)
+        for button in (self.live, self.playback):
+            button.setProperty("mode", True)
+            button.setCheckable(True)
+            self.buttons.addButton(button)
+            self.row.addWidget(button, 0, Qt.AlignTop)
+        self.live.setChecked(True)
+        self.live.setToolTip("Return to live controls and pause playback")
+        self.playback.setToolTip("Open a recording or return to the current playback position")
+        self.live.clicked.connect(self.request_live)
+        self.playback.clicked.connect(self.request_playback)
+        self.row.addStretch()
+        self.player = None
+
+    @classmethod
+    def install(cls, host):
+        host.mode_bar = cls(host)
+        host.setMenuWidget(host.mode_bar)
+
+    def request_live(self):
+        if self.player is not None and self.player.pages.currentWidget() is self.player.page:
+            self.playback.setChecked(True)
+            self.player.show_live()
+
+    def request_playback(self):
+        if self.player is None:
+            from ._reprojection_qt import open_review
+
+            # Keep Live selected until a recording has actually loaded.
+            self.live.setChecked(True)
+            open_review(self.window())
+        elif self.player.pages.currentWidget() is not self.player.page:
+            self.player.show_playback()
+
+    def bind(self, player):
+        self.player = player
+        self.row.insertWidget(self.row.count() - 1, player.tools, 1)
+
+
+class StudioWindow(QWidget):
     """Host playback inside a dashboard or load Live on demand for a recording."""
 
     def __init__(self, parent=None):
@@ -39,7 +105,6 @@ class StudioWindow(QStackedWidget):
         self.standalone = parent is None
         self.live_page = None
         self.live_title = ""
-        self.menu = None
         self.closed = False
         if self.standalone:
             self.setAttribute(Qt.WA_DeleteOnClose)
@@ -48,36 +113,39 @@ class StudioWindow(QStackedWidget):
         self.timer = QTimer(self)
         if self.standalone:
             fit_window_to_screen(self, (1460, 905))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        if self.standalone:
+            self.mode_bar = StudioModeBar(self)
+            outer.addWidget(self.mode_bar)
+        else:
+            self.mode_bar = parent.mode_bar
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
         self.page = root = QWidget()
         root.setFocusPolicy(Qt.StrongFocus)
         root.setStyleSheet(STYLE)
-        self.addWidget(root)
+        self.pages.addWidget(root)
         self.content = layout = QVBoxLayout(root)
-        layout.setContentsMargins(15, 11, 15, 13)
+        layout.setContentsMargins(15, 0, 15, 13)
         layout.setSpacing(8)
 
-        self.header = header = QHBoxLayout()
-        layout.addLayout(header)
-        title = QLabel("MaViS")
-        title.setStyleSheet("color:#f2f7ff;font:bold 15pt 'Segoe UI'")
-        header.addWidget(title)
-        self.live = QPushButton("Live")
-        self.live.clicked.connect(self.show_live)
-        header.addWidget(self.live)
+        self.tools = QWidget(self)
+        self.header = QHBoxLayout(self.tools)
+        self.header.setContentsMargins(0, 0, 0, 0)
+        self.header.setSpacing(8)
         self.capture_status = QLabel()
         self.capture_status.hide()
-        header.addWidget(self.capture_status)
-        self.active = QLabel("  Playback  ")
-        self.active.setStyleSheet(
-            "font-weight:600;background:#193d42;color:#5ee1cd;padding:7px;border-radius:5px;"
+        self.header.addWidget(self.capture_status)
+        self.playback_shortcut(
+            "Esc", lambda: self.show_live() if self.live_page is not None else self.pause()
         )
-        header.addWidget(self.active)
-        QShortcut(
-            "Esc",
-            root,
-            activated=lambda: self.show_live() if self.live_page is not None else self.pause(),
-            context=Qt.WidgetWithChildrenShortcut,
-        )
+
+    def playback_shortcut(self, key, action):
+        # The visible playback page owns these shortcuts even when the header
+        # has focus. Qt disables them when the stack hides the page for Live.
+        QShortcut(key, self.page, activated=action, context=Qt.WindowShortcut)
 
     def attach(self):
         """Replace the central widget only after the first recording loaded successfully."""
@@ -87,12 +155,10 @@ class StudioWindow(QStackedWidget):
         if parent is not None:
             self.live_title = parent.windowTitle()
             self.live_page = parent.takeCentralWidget()
-            self.menu = parent.menuWidget()
-            if self.menu is not None and self.menu.isHidden():
-                self.menu = None
-            self.addWidget(self.live_page)
+            self.pages.addWidget(self.live_page)
             parent.setCentralWidget(self)
             parent._playback = self
+        self.mode_bar.bind(self)
         self.show_playback()
 
     def refresh_capture_status(self):
@@ -111,9 +177,9 @@ class StudioWindow(QStackedWidget):
     def show_playback(self):
         if self.closed:
             return
-        if self.menu is not None:
-            self.menu.hide()
-        self.setCurrentWidget(self.page)
+        self.pages.setCurrentWidget(self.page)
+        self.tools.show()
+        self.mode_bar.playback.setChecked(True)
         self.window().setWindowTitle(window_title("Studio · Playback"))
         self.page.setFocus()
         self.refresh_capture_status()
@@ -135,12 +201,12 @@ class StudioWindow(QStackedWidget):
                 return
             self.live_window = self.live_page = live
             self.live_title = live.windowTitle()
-            self.addWidget(live)
+            self.pages.addWidget(live)
         self.timer.stop()
         self.status_timer.stop()
-        self.setCurrentWidget(self.live_page)
-        if self.menu is not None:
-            self.menu.show()
+        self.tools.hide()
+        self.pages.setCurrentWidget(self.live_page)
+        self.mode_bar.live.setChecked(True)
         self.window().setWindowTitle(self.live_title)
         self.live_page.setFocus()
 

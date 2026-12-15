@@ -1,11 +1,13 @@
 # Playback in MaViS Studio
 
-Choose **Playback…** beside Live and Settings, or in single-camera Studio.
+Use the **Live** and **Playback** buttons at the top of Studio to switch
+modes. The highlighted button shows the current mode. Select **Playback**
+to choose a recording the first time. Canceling keeps you in Live.
 Open a camera recording's `manifest.json` or a trusted local `.mavis.json`
 review bundle. **Live** and **Playback** share the same window. Switching
 to Live pauses playback. Select **Playback** again to return to the same
 frame and view, or use **Open…** to change recordings. Active cameras
-and recordings continue during playback. The indicator beside **Live**
+and recordings continue during playback. The indicator beside **Playback**
 shows the capture state. Double-click a preview in Live or Playback to
 expand it, then double-click again to restore the grid.
 

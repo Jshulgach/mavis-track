@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 )
 
 from handtrack.applications._branding import brand_window
+from handtrack.applications._studio_qt import StudioModeBar
 from handtrack.tracker import TrackingMode
 
 from ._preview_worker import PreviewWorker
@@ -66,18 +67,13 @@ class MediaPipeTrackerGUI(QMainWindow):
         self.fps_started = time.perf_counter()
 
         brand_window(self, "Tracking Studio")
-        self.menuBar().addAction("Playback…", self._open_reprojection)
+        StudioModeBar.install(self)
         self.resize(980, 720)
         self._build_ui()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._update_frame)
         self._start()
-
-    def _open_reprojection(self):
-        from ._reprojection_qt import open_review
-
-        open_review(self)
 
     def _build_ui(self) -> None:
         root = QWidget()

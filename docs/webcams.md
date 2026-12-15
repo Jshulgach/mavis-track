@@ -116,7 +116,7 @@ FPS close to the webcam's measured rate.
 
 Use **Start Recording** and **Stop Recording** to save a raw AVI for each
 selected camera, with the source ID and frame timing in `frames.jsonl`.
-Switching between **Live** and **Settings** keeps recording running. Stopping the cameras or closing
+Switching between the **Controls** and **Settings** tabs in Live keeps recording running. Stopping the cameras or closing
 the dashboard finishes the writers first. A trial is marked incomplete
 if any selected camera produced no saved frames.
 
