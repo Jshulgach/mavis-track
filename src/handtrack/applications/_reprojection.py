@@ -20,6 +20,7 @@ from ._playback import (
     quality,
     recording,
 )
+from ._playback_emg import load_emg
 
 SHOULDERS = (11, 12)
 EDGES = ((11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24))
@@ -183,6 +184,7 @@ class Review:
             ):
                 raise ValueError("Invalid SDK or playback timeline")
             self.times = self.times - self.times[0]
+        self.emg = load_emg(directory, take["emg"], self.times) if take.get("emg") is not None else None
         if not all(np.isfinite(x).all() for x in (self.K, self.D, self.R, self.P)):
             raise ValueError("Expected finite calibration")
         self.t = np.linalg.solve(self.K, self.P[:, :, 3:])[:, :, 0]

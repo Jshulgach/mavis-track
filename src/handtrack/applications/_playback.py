@@ -146,6 +146,7 @@ def recording(folder):
         "index": index,
         "times": times,
         "clock": clock,
+        "emg": manifest.get("emg"),
         "calibration": calibration,
         "threshold_px": 8.0,
     }

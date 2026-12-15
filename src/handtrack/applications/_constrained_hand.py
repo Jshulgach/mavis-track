@@ -61,7 +61,7 @@ def calibrate(points, views):
     return HandModel(np.array(lengths), np.array(limits))
 
 
-def _prior(points, times):
+def _brackets(points, times):
     """Bracket each landmark independently. No extrapolation."""
     valid = np.isfinite(points).all(2)
     idx = np.arange(len(points))[:, None]
@@ -78,7 +78,19 @@ def _prior(points, times):
     prior = start + weight[..., None] * (end - start)
     bounded &= (span <= MAX_SPAN + 1.0e-6) & (_norm(end - start) < 0.04 + 1.5 * span)
     near = np.minimum(times[:, None] - times[left], times[right] - times[:, None])
-    return prior, bounded, near
+    speed = _norm(end - start) / np.maximum(span, 1.0e-8)
+    return prior, bounded, near, span, speed
+
+
+def _prior(points, times):
+    return _brackets(points, times)[:3]
+
+
+def _motion_gain(span, speed):
+    """Shrink corrections near steady, short gaps. Keep the full fit for fast or long gaps."""
+    duration = np.clip((span - 0.06) / 0.26, 0.0, 1.0)
+    motion = np.clip(speed / 0.35, 0.0, 1.0)
+    return 1.0 - 0.90 * (1.0 - duration) * (1.0 - motion)
 
 
 def _targets(data, rows, prior, active, near):
@@ -216,7 +228,7 @@ def _accepted(data, rows, model, solution, cameras):
     return candidate & bent
 
 
-def estimate_hand(data):
+def estimate_hand(data, *, adaptive=True):
     """Return predicted positions and supporting camera indices, separately from data.xyz."""
     if data.mode != "hand" or not data.calibrated:
         raise ValueError("A calibrated hand track is required")
@@ -234,7 +246,7 @@ def estimate_hand(data):
         model = calibrate(points, data.used[start:stop].sum(1))
         if model is None:
             continue
-        prior, active, near = _prior(points, data.times[start:stop])
+        prior, active, near, span, speed = _brackets(points, data.times[start:stop])
         pending = np.flatnonzero(active.any(1))
         for batch in range(0, len(pending), 1024):
             indices = pending[batch : batch + 1024]
@@ -247,6 +259,26 @@ def estimate_hand(data):
             )
             solution = _fit(model, points[indices], targets, sources >= 0)
             accepted = _accepted(data, rows, model, solution, sources)
+            if adaptive and accepted.any():
+                gain = _motion_gain(span[indices], speed[indices])
+                # Back off the correction for short, steady gaps only when the
+                # same set of joints still passes every check together. Mixing
+                # individually accepted solutions can violate connecting bones.
+                delta = np.where(
+                    accepted[..., None],
+                    (prior[indices] - solution) * (1.0 - gain[..., None]),
+                    0.0,
+                )
+                remaining = (accepted & (gain < 1.0)).any(1)
+                for fraction in (1.0, 0.5, 0.25):
+                    batch_rows = np.flatnonzero(remaining)
+                    if not len(batch_rows):
+                        break
+                    trial = solution[batch_rows] + fraction * delta[batch_rows]
+                    ok = _accepted(data, rows[batch_rows], model, trial, sources[batch_rows])
+                    safe = (ok | ~accepted[batch_rows]).all(1)
+                    solution[batch_rows[safe]] = trial[safe]
+                    remaining[batch_rows[safe]] = False
             out[rows] = np.where(accepted[..., None], solution, np.nan)
             cameras[rows] = np.where(accepted, sources, -1)
     return out, cameras

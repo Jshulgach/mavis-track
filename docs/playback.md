@@ -126,6 +126,53 @@ large projection errors and failed geometric checks leave gaps. Depth
 can still be ambiguous with a single camera. Compare the overlay against
 other available views before interpreting a movement.
 
+The adaptive fit reduces camera-driven corrections for short, steady gaps.
+It uses elapsed time and the speed between the two measured endpoints.
+At 320 ms or 0.35 m/s and above, the original constrained fit remains
+unchanged. For shorter, slower gaps, the solver tries progressively smaller
+adjustments toward the straight path between anchors. It keeps an adjustment
+only if every previously accepted joint still passes all checks together.
+The thresholds are heuristics. Fast motion that returns to its starting
+point can look stationary from its endpoints alone.
+
+## Synchronized EMG
+
+When a take has an EMG sidecar, **Playback** shows four seconds around
+the displayed camera frame. The center line follows that frame through
+seeks, speed changes and replay. Choose a single channel, the median of
+available channels, or a port median for names like `A-000` and `A-001`.
+Port labels reflect acquisition order. Physical electrode locations
+require separate wiring records. **Auto** fits the visible amplitude.
+Choose a fixed µV range for comparisons. Only the plotted line clips.
+Clear **EMG** to collapse the strip.
+
+Add this optional field to an individual take or a raw recording manifest.
+The numbers here are illustrative.
+
+```json
+{
+  "emg": {
+    "file": "activity.npz",
+    "window_ms": 100,
+    "anchors_s": [[1.0, 1.25], [30.0, 30.251], [61.0, 61.252]]
+  }
+}
+```
+
+The NPZ contains strictly increasing `time_s` (EMG seconds at the end of
+each trailing window), `rms_uv` (samples × channels, nonnegative µV,
+NaN for missing values), and unique Unicode `channels`. Use a regular
+envelope cadence and preserve gaps. Provide at least two matched events
+as increasing pairs of EMG seconds and elapsed seconds from the first
+playback frame. Studio fits offset and clock rate by least squares.
+Use multiple well-separated events and check their physical correspondence.
+Two points always fit exactly. Fit RMS describes timing residuals only.
+
+Hover over the strip for fit details. **Outside anchors** marks extrapolated
+clock timing. The readout uses the last completed window, goes blank for
+missing data after 1.5 typical sample intervals and never extends past
+the recorded envelope. No signal is inferred from the hand pose.
+
 ## Raw recordings and offline comparison
 
 A raw camera folder starts in video-only mode. The player uses matching SDK

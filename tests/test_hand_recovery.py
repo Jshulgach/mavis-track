@@ -165,6 +165,63 @@ def test_bridge_display_is_optional_and_excluded_from_coverage(tmp_path, monkeyp
         app.processEvents()
 
 
+def test_adaptive_fit_reduces_short_gap_noise_without_losing_support(tmp_path):
+    from handtrack.applications._constrained_hand import _motion_gain, estimate_hand
+
+    data, _ = make_hand(tmp_path)
+    data.pixels[15:18, 0, :, 0] += 4  # Coherent jitter in the only remaining view.
+    raw = data.xyz.copy()
+    fixed, before = estimate_hand(data, adaptive=False)
+    adaptive, after = estimate_hand(data)
+    np.testing.assert_array_equal(data.xyz, raw)
+    np.testing.assert_array_equal(before, after)
+    assert (after[16] == 0).all()
+    reference = (raw[14] + raw[18]) / 2
+    assert np.linalg.norm(adaptive[16] - reference) < np.linalg.norm(fixed[16] - reference)
+    assert 0 < _motion_gain(0.08, 0.02) < _motion_gain(0.08, 0.18) < 1
+    assert _motion_gain(0.4, 0.0) == _motion_gain(0.08, 0.5) == 1
+
+
+def test_emg_follows_displayed_frame_and_detaches_on_take_switch(app, tmp_path, monkeypatch):
+    from handtrack.applications._reprojection_qt import Decoder, ReprojectionWindow
+
+    make_hand(tmp_path)
+    path = tmp_path / "hand.mavis.json"
+    take = json.loads(path.read_text())["takes"][0]
+    spec = {"file": "emg.npz", "anchors_s": [[0, 0.1], [0.4, 0.5]], "window_ms": 100}
+    path.write_text(json.dumps({"takes": [dict(take, emg=spec), take]}))
+    np.savez(
+        tmp_path / "emg.npz",
+        time_s=np.arange(5) / 10,
+        rms_uv=np.column_stack((np.arange(5), np.arange(5) + 2)),
+        channels=["A-000", "A-001"],
+    )
+    monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 3)
+    host = ReprojectionWindow(path)
+    w = host.review
+    try:
+        host.show()
+        app.processEvents()
+        assert w.emg.isVisible() and "No EMG" in w.emg.value.text()
+        w.i, w.want = 15, 25
+        w.update_info()
+        assert "3.0 µV" in w.emg.value.text()
+        w.emg.channel.setCurrentIndex(w.emg.channel.findText("A-000"))
+        assert "2.0 µV" in w.emg.value.text()
+        w.emg.scale.setCurrentIndex(2)
+        assert w.emg.trace.fixed_limit == 250
+        assert "2.0 µV" in w.emg.value.text()
+        w.emg.toggle.click()
+        assert w.emg.trace.isHidden()
+        w.take.setCurrentIndex(1)
+        assert w.emg.isHidden() and w.emg.trace.data is None
+        w.take.setCurrentIndex(0)
+        assert w.emg.trace.data is w.data.emg
+    finally:
+        host.close()
+        app.processEvents()
+
+
 def test_hand_model_uses_camera_without_relabeling_measurements(tmp_path):
     from handtrack.applications._constrained_hand import estimate_hand
 
