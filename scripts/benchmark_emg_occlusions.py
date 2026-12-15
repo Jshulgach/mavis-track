@@ -1,7 +1,7 @@
 """Evaluate camera blackouts on synchronized, single-subject Studio hand takes.
 
-Run with the source checkout on PYTHONPATH. Predictions and optical labels in
-the output are participant data. Keep them with the recordings, outside Git.
+Run from the installed share/mavis-track/scripts directory or with src on
+PYTHONPATH. Keep predictions and optical labels outside Git with the recordings.
 """
 
 from __future__ import annotations
