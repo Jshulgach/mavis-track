@@ -3,13 +3,31 @@
 Use the **Live** and **Playback** buttons at the top of Studio to switch
 modes. The highlighted button shows the current mode. Select **Playback**
 to choose a recording the first time. Canceling keeps you in Live.
-Open a camera recording's `manifest.json` or a trusted local `.mavis.json`
-review bundle. **Live** and **Playback** share the same window. Switching
-to Live pauses playback. Select **Playback** again to return to the same
-frame and view, or use **Open…** to change recordings. Active cameras
-and recordings continue during playback. The indicator beside **Playback**
-shows the capture state. Double-click a preview in Live or Playback to
-expand it, then double-click again to restore the grid.
+Switching to Live pauses playback. Choose **Playback** again to return to
+the same frame and view. Cameras and active recordings continue in the
+background. The top bar shows their status. Double-click a camera preview
+to expand it and double-click again to restore the grid.
+
+## Open or revisit a recording
+
+- After a successful capture, choose **Review last** in Live. This shortcut
+  appears only after the writers have finalized a complete recording.
+- Use **Open…** from either mode. Select a camera recording's `manifest.json`,
+  a trusted `.mavis.json` review bundle, or a landmark `landmarks.npz` or
+  `session.json` file. For Vicon, select the C3D and then the corresponding
+  camera manifest. This requires the sync extra and a matching alignment
+  report in the recording’s `alignment` folder.
+- Use the arrow beside **Open…** to revisit the eight most recent recordings.
+  Studio saves paths, names and summary details in local settings. Camera
+  previews are kept in memory for this window only. **Clear recent recordings**
+  removes the list without changing the files.
+- On narrow windows the recording tools move below the mode buttons.
+
+When starting in Playback, `--backend`, `--mode` and dashboard model options
+apply when you first select Live. For example, to use the OptiTrack dashboard
+for face tracking after review, run
+`mavis-track gui --playback trial.mavis.json --backend optitrack --mode face`.
+Playback alone does not start camera or broadcast services.
 
 ```shell
 mavis-track gui --playback path/to/recording

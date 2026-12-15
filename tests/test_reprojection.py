@@ -97,7 +97,7 @@ def test_review_cli_does_not_start_capture(monkeypatch):
     from handtrack.applications import _cli, _reprojection_qt
 
     seen = []
-    monkeypatch.setattr(_reprojection_qt, "launch", lambda path: seen.append(path) or 0)
+    monkeypatch.setattr(_reprojection_qt, "launch", lambda path, **kwargs: seen.append(path) or 0)
     assert _cli.main(["gui", "--reprojection", "rig.mavis.json"]) == 0
     assert seen == ["rig.mavis.json"]
 
@@ -113,7 +113,8 @@ def test_studio_switches_takes_and_keeps_frames_together(tmp_path, monkeypatch):
     path = tmp_path / "demo.mavis.json"
     path.write_text(json.dumps({"takes": [take, {**take, "name": "Second"}]}))
     monkeypatch.setattr(Decoder, "read", lambda self, i: [None] * 4)
-    window = ReprojectionWindow(path)
+    host = ReprojectionWindow(path)
+    window = host.review
 
     def wait_for_frame(i):
         for _ in range(200):
@@ -135,7 +136,7 @@ def test_studio_switches_takes_and_keeps_frames_together(tmp_path, monkeypatch):
         window.event_step(1)
         wait_for_frame(1)
     finally:
-        window.close()
+        host.close()
         app.processEvents()
 
 
@@ -189,29 +190,33 @@ def test_studio_uses_one_window_and_preserves_both_modes(tmp_path, monkeypatch, 
         check_mode(False)
         assert [button.geometry().topLeft() for button in buttons] == positions
         assert live.window() is player.window() is host
-        assert player.page.isVisible() and not live.control_panel.isVisible()
-        player.seek(2)
+        assert player.review.isVisible() and not live.control_panel.isVisible()
+        player.review.seek(2)
         for _ in range(100):
             QTest.qWait(10)
-            if player.loaded == 2:
+            if player.review.loaded == 2:
                 break
-        assert player.i == 2
-        player.diagnostics.click()
-        player.toggle()
+        assert player.review.i == 2
+        player.review.diagnostics.click()
+        player.review.toggle()
         bar.playback.click()
-        assert player.playing
+        assert player.review.playing
         bar.live.click()
         check_mode(True)
         assert [button.geometry().topLeft() for button in buttons] == positions
-        assert not player.playing and not player.timer.isActive()
-        assert live.control_panel.isVisible() and not player.page.isVisible()
+        assert not player.review.playing and not player.review.timer.isActive()
+        assert live.control_panel.isVisible() and not player.review.isVisible()
         live.control_panel.tabs.setCurrentIndex(1)
         with monkeypatch.context() as patch:
             patch.setattr(type(live.recording), "busy", property(lambda self: True))
             patch.setattr(ui, "pick_file", lambda parent: pytest.fail("Recording was already open"))
             bar.playback.click()
             assert player.capture_status.isVisible() and "Recording" in player.capture_status.text()
-            assert player.timer.isActive() and player.i == 2 and player.diagnostics.isChecked()
+            assert (
+                player.review.timer.isActive()
+                and player.review.i == 2
+                and player.review.diagnostics.isChecked()
+            )
         app.setActiveWindow(host)
         bar.playback.setFocus()
         QTest.keyClick(bar.playback, Qt.Key_Escape)
@@ -220,13 +225,13 @@ def test_studio_uses_one_window_and_preserves_both_modes(tmp_path, monkeypatch, 
         check_mode(True)
         live.control_panel.tabs.setFocus()
         QTest.keyClick(live.control_panel.tabs, Qt.Key_Space)
-        assert not player.playing
+        assert not player.review.playing
         bar.playback.click()
         with monkeypatch.context() as patch:
             patch.setattr(live.recording, "finish_before", lambda *args, **kwargs: True)
             assert not host.close()
-            assert not player.closed and player.timer.isActive()
-        assert host.close() and player.closed and player.stop_job.is_set()
+            assert not player.closed and player.review.timer.isActive()
+        assert host.close() and player.closed and player.review.stop_job.is_set()
     finally:
         if host.isVisible():
             host.close()
@@ -250,15 +255,15 @@ def test_replay_cli_landmarks_share_studio(tmp_path, monkeypatch):
         try:
             for _ in range(100):
                 QTest.qWait(10)
-                if not host.timer.isActive():
+                if not host.review.timer.isActive():
                     break
-            assert host.index == 3 and host.preview.pixmap() is not None
-            host.play.click()
-            assert host.timer.isActive()
+            assert host.review.index == 3 and host.review.preview.pixmap() is not None
+            host.review.play.click()
+            assert host.review.timer.isActive()
             host.mode_bar.live.click()
-            assert host.live_window.window() is host and not host.timer.isActive()
+            assert host.live_window.window() is host and not host.review.timer.isActive()
             host.mode_bar.playback.click()
-            assert host.page.isVisible() and not host.timer.isActive()
+            assert host.review.isVisible() and not host.review.timer.isActive()
         finally:
             host.close()
         return 0
@@ -284,10 +289,119 @@ def test_failed_playback_leaves_live_widget_in_place(tmp_path, monkeypatch):
     try:
         ui.open_review(host)
         assert warnings and host.centralWidget() is live
-        assert not host.findChildren(ui.ReprojectionWindow)
+        assert not host.findChildren(ui.StudioWindow)
     finally:
         host.close()
         app.processEvents()
+
+
+def test_playback_first_passes_optitrack_options_lazily(app, tmp_path, monkeypatch):
+    from handtrack.applications import _cli
+    from handtrack.applications import _reprojection_qt as ui
+    from unity_hand_tracking.optitrack_cam_py.mocap_handtrack_gui import (
+        StereoHandTrackerGUI,
+    )
+
+    path = tmp_path / "demo.mavis.json"
+    path.write_text(json.dumps({"takes": [review_files(tmp_path)]}))
+    monkeypatch.setattr(StereoHandTrackerGUI, "start_udp_broadcast", lambda self: None)
+    monkeypatch.setattr(ui.Decoder, "read", lambda self, i: [None] * 4)
+
+    def inspect(path, *, live_options):
+        window = ui.ReprojectionWindow(path, live_options=live_options)
+        window.show()
+        try:
+            assert window.live_window is None
+            window.mode_bar.live.click()
+            live = window.live_window
+            assert isinstance(live, StereoHandTrackerGUI)
+            assert live.tracking_mode == "face" and live.window() is window
+            assert not live.isWindow()
+            assert live._wilor_options["batch_size"] == 4
+            window.mode_bar.playback.click()
+            assert window.review.isVisible()
+        finally:
+            window.close()
+            app.processEvents()
+        return 0
+
+    monkeypatch.setattr(ui, "launch", inspect)
+    assert (
+        _cli.main(
+            [
+                "gui",
+                "--playback",
+                str(path),
+                "--backend",
+                "optitrack",
+                "--mode",
+                "face",
+                "--wilor-batch-size",
+                "4",
+            ]
+        )
+        == 0
+    )
+
+
+def test_damaged_recordings_keep_current_review_and_history(app, tmp_path, monkeypatch):
+    from handtrack.applications import _reprojection_qt as ui
+    from handtrack.applications._landmark_replay_qt import LandmarkPage
+    from handtrack.applications._recent_recordings import recent
+
+    take = review_files(tmp_path)
+    path = tmp_path / "demo.mavis.json"
+    (tmp_path / "empty.npy").touch()
+    (tmp_path / "invalid.npz").write_bytes(b"PK\x03\x04")
+    bad = [dict(take, index="empty.npy"), dict(take, poses="invalid.npz")]
+    path.write_text(json.dumps({"takes": [take, *bad]}))
+    warnings = []
+    monkeypatch.setattr(ui.QMessageBox, "warning", lambda *args: warnings.append(args[1]))
+    monkeypatch.setattr(ui.Decoder, "read", lambda self, i: [None] * 4)
+    window = ui.ReprojectionWindow(path)
+    window.show()
+    try:
+        first = window.review
+        first.seek(2)
+        for i, t in enumerate(bad, 1):
+            broken = tmp_path / "bad.mavis.json"
+            broken.write_text(json.dumps({"takes": [t]}))
+            ui.open_review(window, str(broken))
+            first.take.setCurrentIndex(i)
+            assert first.take.currentIndex() == 0 and first.want == 2
+            assert window.review is first and first.isVisible()
+        assert len(warnings) == 4 and len(recent()) == 1
+        landmarks = tmp_path / "landmarks.npz"
+        np.savez(landmarks, landmarks=np.full((3, 21, 3), 0.5))
+        monkeypatch.setattr(ui, "pick_file", lambda parent: str(landmarks))
+        window.mode_bar.open_button.click()
+        assert isinstance(window.review, LandmarkPage) and window.review.isVisible()
+        assert not first.timer.isActive() and first.stop_job.is_set()
+        assert [r["path"] for r in recent()] == [str(landmarks), str(path)]
+        window.mode_bar.populate_menu()
+        action = next(a for a in window.mode_bar.menu.actions() if a.toolTip() == str(path))
+        action.trigger()
+        assert isinstance(window.review, ui.ReprojectionPage)
+        assert recent()[0]["path"] == str(path) and len(recent()) == 2
+        window.mode_bar.clear_history()
+        assert not recent()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_review_last_ignores_incomplete_capture(app, tmp_path):
+    from handtrack.applications._recent_recordings import completed_capture, recent
+
+    file = tmp_path / "manifest.json"
+    payload = {"schema": "mavis-camera-video-v1", "complete": False, "frames_written": 10, "camera_ids": [0]}
+    for data in (
+        payload,
+        dict(payload, complete=True, error="writer failed"),
+        dict(payload, complete=True, frames_written=0),
+    ):
+        file.write_text(json.dumps(data))
+        assert completed_capture(tmp_path) is None and not recent()
 
 
 def test_match_camera_ids_missing_ambiguous_and_host_time():
@@ -420,7 +534,7 @@ def test_raw_video_entry_and_live_preview(tmp_path, monkeypatch):
     from handtrack.applications._reprojection import read_manifest
 
     seen = []
-    monkeypatch.setattr(_reprojection_qt, "launch", lambda path: seen.append(path) or 0)
+    monkeypatch.setattr(_reprojection_qt, "launch", lambda path, **kwargs: seen.append(path) or 0)
     assert _cli.main(["gui", "--playback", str(tmp_path)]) == 0
     assert seen == [str(tmp_path)]
     manifest = {"schema": "mavis-camera-video-v1", "nominal_video_fps": 50}

@@ -622,6 +622,12 @@ def test_webcam_dashboard_records_selected_sources_through_udp(app, monkeypatch,
                 assert not request("status")["camera_trial"]["active"]
                 udp.apply_button.click()
                 assert udp.listener is None and udp.status.text().startswith("Off")
+                assert window.mode_bar.review_last.isVisible()
+                window.mode_bar.review_last.click()
+                assert window._playback.review.data.mode == "video"
+                assert window._playback.review.data.cameras == [2, 7]
+                window.mode_bar.live.click()
+                assert window.is_running
             else:
                 window.close()
                 wait_for(app, lambda: not window.isVisible())

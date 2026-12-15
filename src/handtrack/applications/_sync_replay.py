@@ -117,20 +117,15 @@ class ReplayData:
     def __exit__(self, *args): self.close()
 
 
-def show_replay(data):
+def sync_page(data):
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QImage, QPixmap
-    from PyQt5.QtWidgets import QApplication, QGridLayout, QLabel, QPushButton, QSlider
+    from PyQt5.QtWidgets import QGridLayout, QLabel, QPushButton, QSlider
 
-    from ._dashboard_qt import apply_dashboard_palette
     from ._display import ImagePreview
-    from ._studio_qt import StudioWindow
+    from ._studio_qt import PlaybackPage
 
-    app = QApplication.instance() or QApplication([])
-
-    apply_dashboard_palette(app)
-
-    class Window(StudioWindow):
+    class Window(PlaybackPage):
         def __init__(self):
             super().__init__()
             self.setObjectName("mavisSyncReview")
@@ -168,7 +163,6 @@ def show_replay(data):
             extent = finite.max(axis=0)-self.origin if len(finite) else np.ones(2)
             self.scale = 220/max(float(extent.max()), .001)
             self.render()
-            self.attach()
 
         def set_image(self, label, image):
             rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -224,6 +218,21 @@ def show_replay(data):
             self.timer.stop()
             self.play.setText('Play')
 
-    window = Window()
+        def release_playback(self):
+            data.close()
+
+    return Window()
+
+
+def show_replay(data):
+    from PyQt5.QtWidgets import QApplication
+
+    from ._dashboard_qt import apply_dashboard_palette
+    from ._studio_qt import StudioWindow
+
+    app = QApplication.instance() or QApplication([])
+    apply_dashboard_palette(app)
+    window = StudioWindow(sync_page(data))
+    window.setObjectName("mavisSyncReview")
     window.show()
     return app.exec_()
